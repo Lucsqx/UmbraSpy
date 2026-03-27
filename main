@@ -1,0 +1,2760 @@
+
+
+local GUI_ID = ("UX_%x_%s"):format(math.random(0x100000, 0xFFFFFF), tostring(tick()):sub(-5))
+
+-- ════════════════════════════════════════════════
+-- SECTION 2: SERVICES
+-- ════════════════════════════════════════════════
+
+local Services = {
+    Players       = game:GetService("Players"),
+    Tween         = game:GetService("TweenService"),
+    Input         = game:GetService("UserInputService"),
+    Text          = game:GetService("TextService"),
+    HTTP          = game:GetService("HttpService"),
+    CoreGui       = game:GetService("CoreGui"),
+    RunService    = game:GetService("RunService"),
+}
+
+local LocalPlayer = Services.Players.LocalPlayer
+
+-- ════════════════════════════════════════════════
+-- SECTION 3: CONFIGURATION
+-- ════════════════════════════════════════════════
+
+local Settings = {
+    Keybind        = Enum.KeyCode.RightShift,
+    MaxLogs        = 500,
+    AutoScroll     = true,
+    Paused         = false,
+    CompactMode    = false,
+    SpyBindables   = true,
+    SpyGlobals     = true,
+    SpyConsole     = true,
+    WatchRemotes   = true,
+    AntiDetect     = true,
+    ThemeIndex     = 1,
+    PatternFilter  = "",
+    WebhookURL     = "",
+    LogFile        = "UmbraSpy_Logs.txt",
+    SettingsFile   = "UmbraSpy_Config.json",
+    UIThrottle     = 1 / 30,
+}
+
+-- ════════════════════════════════════════════════
+-- SECTION 4: THEME ENGINE
+-- ════════════════════════════════════════════════
+
+local Themes = {
+    {
+        Name    = "Cyber",
+        Bg      = Color3.fromRGB(18, 18, 26),
+        Bg2     = Color3.fromRGB(26, 26, 38),
+        Bg3     = Color3.fromRGB(34, 34, 48),
+        Accent  = Color3.fromRGB(0, 210, 210),
+        AccDark = Color3.fromRGB(0, 160, 170),
+    },
+    {
+        Name    = "Midnight",
+        Bg      = Color3.fromRGB(15, 15, 30),
+        Bg2     = Color3.fromRGB(22, 22, 45),
+        Bg3     = Color3.fromRGB(30, 30, 58),
+        Accent  = Color3.fromRGB(100, 100, 255),
+        AccDark = Color3.fromRGB(70, 70, 200),
+    },
+    {
+        Name    = "Blood",
+        Bg      = Color3.fromRGB(20, 12, 12),
+        Bg2     = Color3.fromRGB(32, 18, 18),
+        Bg3     = Color3.fromRGB(45, 25, 25),
+        Accent  = Color3.fromRGB(220, 50, 50),
+        AccDark = Color3.fromRGB(180, 30, 30),
+    },
+    {
+        Name    = "Ocean",
+        Bg      = Color3.fromRGB(10, 18, 28),
+        Bg2     = Color3.fromRGB(16, 28, 42),
+        Bg3     = Color3.fromRGB(22, 38, 56),
+        Accent  = Color3.fromRGB(30, 180, 220),
+        AccDark = Color3.fromRGB(20, 140, 180),
+    },
+    {
+        Name    = "Forest",
+        Bg      = Color3.fromRGB(12, 22, 14),
+        Bg2     = Color3.fromRGB(20, 34, 22),
+        Bg3     = Color3.fromRGB(28, 46, 30),
+        Accent  = Color3.fromRGB(50, 210, 100),
+        AccDark = Color3.fromRGB(35, 170, 75),
+    },
+}
+
+local Colors = {
+    -- Base (updated by theme)
+    Bg      = Themes[1].Bg,
+    Bg2     = Themes[1].Bg2,
+    Bg3     = Themes[1].Bg3,
+    Accent  = Themes[1].Accent,
+    AccDark = Themes[1].AccDark,
+    AccDim  = Color3.fromRGB(0, 110, 120),
+
+    -- Text
+    Text      = Color3.fromRGB(220, 225, 235),
+    TextDim   = Color3.fromRGB(130, 135, 155),
+    TextDark  = Color3.fromRGB(80, 85, 105),
+
+    -- Semantic
+    Red    = Color3.fromRGB(240, 65, 65),
+    Green  = Color3.fromRGB(60, 220, 115),
+    Yellow = Color3.fromRGB(245, 200, 55),
+    Orange = Color3.fromRGB(245, 150, 45),
+    Purple = Color3.fromRGB(170, 115, 255),
+    Blue   = Color3.fromRGB(75, 165, 255),
+    Pink   = Color3.fromRGB(255, 100, 170),
+
+    -- UI
+    Border   = Color3.fromRGB(50, 50, 70),
+    Button   = Color3.fromRGB(38, 38, 55),
+    ButtonH  = Color3.fromRGB(50, 50, 68),
+
+    -- Tags
+    TagEvent    = Color3.fromRGB(75, 175, 255),
+    TagFunc     = Color3.fromRGB(255, 165, 75),
+    TagHTTP     = Color3.fromRGB(170, 115, 255),
+    TagBind     = Color3.fromRGB(255, 100, 170),
+
+    -- Syntax
+    SynString  = Color3.fromRGB(152, 195, 121),
+    SynNumber  = Color3.fromRGB(209, 154, 102),
+    SynKeyword = Color3.fromRGB(198, 120, 221),
+    SynType    = Color3.fromRGB(86, 182, 194),
+    SynFunc    = Color3.fromRGB(97, 175, 239),
+    SynInst    = Color3.fromRGB(224, 108, 117),
+    SynBool    = Color3.fromRGB(209, 154, 102),
+    SynComment = Color3.fromRGB(92, 99, 112),
+}
+
+-- ════════════════════════════════════════════════
+-- SECTION 5: STATE MANAGEMENT
+-- ════════════════════════════════════════════════
+
+local State = {
+    Entries       = {},        -- all log entries
+    Widgets       = {},        -- UI widgets for each entry
+    Ignored       = {},        -- [remote] = true
+    Blocked       = {},        -- [remote] = true
+    Unstacked     = {},        -- [remote] = true
+    Pinned        = {},        -- [remote] = true
+    Whitelisted   = {},        -- [remote] = true
+    ArgHistory    = {},        -- [remote] = {{args}, {args}, ...}
+    WatchedRemotes = {},
+
+    CurrentTab    = "All",
+    SelectedEntry = nil,       -- index
+    SelectedRemote = nil,      -- remote ref
+    SelectedWidget = nil,      -- button ref
+    HistoryIndex  = 1,
+
+    EntryCounter  = 0,
+    TotalCalls    = 0,
+    CallsThisSec  = 0,
+    CallsPerSec   = 0,
+    StartTime     = os.clock(),
+    LastUIUpdate  = 0,
+
+    HooksActive   = true,
+    WhitelistMode = false,
+    AutoFireOn    = false,
+
+    ConsoleLog    = {},
+    GlobalLog     = {},
+    FPSBuffer     = {},
+}
+
+-- ════════════════════════════════════════════════
+-- SECTION 6: COMPATIBILITY LAYER
+-- ════════════════════════════════════════════════
+
+local Compat = {}
+
+function Compat.protectGui(gui)
+    if syn and syn.protect_gui then
+        syn.protect_gui(gui)
+        gui.Parent = Services.CoreGui
+    elseif gethui then
+        gui.Parent = gethui()
+    elseif PROTOSMASHER_LOADED then
+        gui.Parent = get_hidden_gui()
+    else
+        gui.Parent = Services.CoreGui
+    end
+end
+
+function Compat.setIdentity(id)
+    if syn and syn.set_thread_identity then
+        syn.set_thread_identity(id)
+    elseif set_thread_context then
+        set_thread_context(id)
+    elseif setthreadidentity then
+        setthreadidentity(id)
+    end
+end
+
+function Compat.getIdentity()
+    if syn and syn.get_thread_identity then
+        return syn.get_thread_identity()
+    elseif get_thread_context then
+        return get_thread_context()
+    elseif getthreadidentity then
+        return getthreadidentity()
+    end
+    return 2
+end
+
+function Compat.httpRequest()
+    return (syn and syn.request) or request or http_request or (http and http.request) or nil
+end
+
+if PROTOSMASHER_LOADED and not isfile then
+    getgenv().isfile = newcclosure(function(path)
+        return ({pcall(readfile, path)})[1]
+    end)
+end
+
+-- ════════════════════════════════════════════════
+-- SECTION 7: SETTINGS PERSISTENCE
+-- ════════════════════════════════════════════════
+
+local Persistence = {}
+
+function Persistence.load()
+    pcall(function()
+        if not isfile or not isfile(Settings.SettingsFile) then return end
+        local data = Services.HTTP:JSONDecode(readfile(Settings.SettingsFile))
+        if data.Keybind    then Settings.Keybind    = Enum.KeyCode[data.Keybind] end
+        if data.MaxLogs    then Settings.MaxLogs    = data.MaxLogs end
+        if data.ThemeIndex then Settings.ThemeIndex = data.ThemeIndex end
+        if data.AutoScroll   ~= nil then Settings.AutoScroll   = data.AutoScroll end
+        if data.CompactMode  ~= nil then Settings.CompactMode  = data.CompactMode end
+        if data.SpyBindables ~= nil then Settings.SpyBindables = data.SpyBindables end
+        if data.SpyGlobals   ~= nil then Settings.SpyGlobals   = data.SpyGlobals end
+        if data.SpyConsole   ~= nil then Settings.SpyConsole   = data.SpyConsole end
+        if data.AntiDetect   ~= nil then Settings.AntiDetect   = data.AntiDetect end
+    end)
+end
+
+function Persistence.save()
+    pcall(function()
+        if not writefile then return end
+        writefile(Settings.SettingsFile, Services.HTTP:JSONEncode({
+            Keybind      = Settings.Keybind.Name,
+            MaxLogs      = Settings.MaxLogs,
+            AutoScroll   = Settings.AutoScroll,
+            CompactMode  = Settings.CompactMode,
+            SpyBindables = Settings.SpyBindables,
+            SpyGlobals   = Settings.SpyGlobals,
+            SpyConsole   = Settings.SpyConsole,
+            AntiDetect   = Settings.AntiDetect,
+            ThemeIndex   = Settings.ThemeIndex,
+        }))
+    end)
+end
+
+function Persistence.saveLists()
+    local data = { ignored = {}, blocked = {}, pinned = {} }
+    for remote in pairs(State.Ignored) do
+        if typeof(remote) == "Instance" then
+            table.insert(data.ignored, remote:GetFullName())
+        end
+    end
+    for remote in pairs(State.Blocked) do
+        if typeof(remote) == "Instance" then
+            table.insert(data.blocked, remote:GetFullName())
+        end
+    end
+    for remote in pairs(State.Pinned) do
+        if typeof(remote) == "Instance" then
+            table.insert(data.pinned, remote:GetFullName())
+        end
+    end
+    pcall(function()
+        writefile("UmbraSpy_Lists.json", Services.HTTP:JSONEncode(data))
+    end)
+end
+
+function Persistence.loadLists()
+    if not isfile or not isfile("UmbraSpy_Lists.json") then return false, 0, 0, 0 end
+    local ok, data = pcall(function()
+        return Services.HTTP:JSONDecode(readfile("UmbraSpy_Lists.json"))
+    end)
+    if ok and data then
+        return true,
+            #(data.ignored or {}),
+            #(data.blocked or {}),
+            #(data.pinned or {})
+    end
+    return false, 0, 0, 0
+end
+
+Persistence.load()
+
+-- ════════════════════════════════════════════════
+-- SECTION 8: CLEANUP PREVIOUS INSTANCES
+-- ════════════════════════════════════════════════
+
+do
+    local cg = Services.CoreGui
+    -- Remove old hardcoded names
+    local old = cg:FindFirstChild("UmbraSpyGUI")
+    if old then old:Destroy() end
+    -- Remove any previous randomized instances
+    for _, child in ipairs(cg:GetChildren()) do
+        if child:IsA("ScreenGui") and child.Name:match("^UX_%x+_") then
+            child:Destroy()
+        end
+    end
+end
+
+-- ════════════════════════════════════════════════
+-- SECTION 9: UTILITY FUNCTIONS
+-- ════════════════════════════════════════════════
+
+local Util = {}
+
+function Util.deepCopy(value, cache)
+    if type(value) ~= "table" then return value end
+    cache = cache or {}
+    if cache[value] then return cache[value] end
+    local copy = {}
+    cache[value] = copy
+    for k, v in pairs(value) do
+        copy[Util.deepCopy(k, cache)] = Util.deepCopy(v, cache)
+    end
+    return setmetatable(copy, getmetatable(value))
+end
+
+function Util.unicodeEscape(str)
+    local parts = { "utf8.char(" }
+    for _, codepoint in utf8.codes(str) do
+        parts[#parts + 1] = tostring(codepoint) .. ", "
+    end
+    local result = table.concat(parts)
+    return result:sub(1, -3) .. ")"
+end
+
+function Util.getPath(instance)
+    if not instance then return "nil" end
+    if instance == game then return "game" end
+    if instance == workspace then return "workspace" end
+
+    local name = instance.Name
+    local segment
+
+    -- Check if it's a service
+    local isService, svc = pcall(game.GetService, game, instance.ClassName)
+    if isService and svc then
+        segment = ':GetService("' .. instance.ClassName .. '")'
+    elseif instance == LocalPlayer then
+        segment = ".LocalPlayer"
+    else
+        local nonAlphaNum = name:gsub("[%w_]", "")
+        local nonAlphaNumNoSpace = nonAlphaNum:gsub("[%s%p]", "")
+        local startsWithDigit = tonumber(name:sub(1, 1)) ~= nil
+
+        if startsWithDigit or (#nonAlphaNum ~= 0 and #nonAlphaNumNoSpace == 0) then
+            segment = '["' .. name:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"]'
+        elseif #nonAlphaNum ~= 0 and #nonAlphaNumNoSpace > 0 then
+            segment = "[" .. Util.unicodeEscape(name) .. "]"
+        else
+            segment = (#name > 0 and "." .. name) or "['']"
+        end
+    end
+
+    if not instance.Parent and instance ~= game then
+        return segment .. " --[[ NIL PARENT ]]"
+    end
+
+    return Util.getPath(instance.Parent) .. segment
+end
+
+function Util.getCallstack()
+    local stack = {}
+    local level = 4
+    while level <= 14 do
+        local ok, source, name, line = pcall(debug.info, level, "sln")
+        if not ok or not source then break end
+        table.insert(stack, {
+            source = source or "?",
+            name   = name or "?",
+            line   = line or 0,
+        })
+        level = level + 1
+    end
+    return stack
+end
+
+function Util.formatCallstack(stack)
+    if not stack or #stack == 0 then
+        return "-- No callstack available"
+    end
+    local lines = { "-- Callstack:" }
+    for i, frame in ipairs(stack) do
+        lines[#lines + 1] = ("--   [%d] %s (%s:%d)"):format(
+            i, frame.name, frame.source, frame.line
+        )
+    end
+    return table.concat(lines, "\n")
+end
+
+-- ════════════════════════════════════════════════
+-- SECTION 10: SERIALIZER (all Roblox types)
+-- ════════════════════════════════════════════════
+
+local Serializer = {}
+
+local TYPE_HANDLERS = {
+    ["nil"] = function() return "nil" end,
+
+    ["string"] = function(v)
+        return '"' .. v:gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\t", "\\t") .. '"'
+    end,
+
+    ["number"]  = function(v) return tostring(v) end,
+    ["boolean"] = function(v) return tostring(v) end,
+
+    ["Instance"] = function(v) return Util.getPath(v) end,
+
+    ["Vector3"] = function(v)
+        return ("Vector3.new(%s, %s, %s)"):format(v.X, v.Y, v.Z)
+    end,
+    ["Vector2"] = function(v)
+        return ("Vector2.new(%s, %s)"):format(v.X, v.Y)
+    end,
+    ["CFrame"] = function(v)
+        return ("CFrame.new(%s)"):format(table.concat({v:GetComponents()}, ", "))
+    end,
+    ["Color3"] = function(v)
+        return ("Color3.fromRGB(%d, %d, %d)"):format(v.R * 255, v.G * 255, v.B * 255)
+    end,
+    ["BrickColor"] = function(v)
+        return ('BrickColor.new("%s")'):format(tostring(v))
+    end,
+    ["UDim"] = function(v)
+        return ("UDim.new(%s, %s)"):format(v.Scale, v.Offset)
+    end,
+    ["UDim2"] = function(v)
+        return ("UDim2.new(%s, %s, %s, %s)"):format(v.X.Scale, v.X.Offset, v.Y.Scale, v.Y.Offset)
+    end,
+    ["Ray"] = function(v)
+        return ("Ray.new(%s, %s)"):format(Serializer.serialize(v.Origin), Serializer.serialize(v.Direction))
+    end,
+    ["Rect"] = function(v)
+        return ("Rect.new(%s, %s, %s, %s)"):format(v.Min.X, v.Min.Y, v.Max.X, v.Max.Y)
+    end,
+    ["Region3"] = function(v)
+        local cf, sz = v.CFrame, v.Size
+        return ("Region3.new(%s, %s)"):format(
+            Serializer.serialize(cf.Position - sz / 2),
+            Serializer.serialize(cf.Position + sz / 2)
+        )
+    end,
+    ["NumberRange"] = function(v)
+        return ("NumberRange.new(%s, %s)"):format(v.Min, v.Max)
+    end,
+    ["NumberSequence"] = function(v)
+        local kps = {}
+        for _, kp in ipairs(v.Keypoints) do
+            kps[#kps + 1] = ("NumberSequenceKeypoint.new(%s, %s, %s)"):format(kp.Time, kp.Value, kp.Envelope)
+        end
+        return "NumberSequence.new({" .. table.concat(kps, ", ") .. "})"
+    end,
+    ["ColorSequence"] = function(v)
+        local kps = {}
+        for _, kp in ipairs(v.Keypoints) do
+            kps[#kps + 1] = ("ColorSequenceKeypoint.new(%s, %s)"):format(
+                kp.Time, Serializer.serialize(kp.Value)
+            )
+        end
+        return "ColorSequence.new({" .. table.concat(kps, ", ") .. "})"
+    end,
+    ["TweenInfo"] = function(v)
+        return ("TweenInfo.new(%s, Enum.EasingStyle.%s, Enum.EasingDirection.%s, %s, %s, %s)"):format(
+            v.Time, v.EasingStyle.Name, v.EasingDirection.Name,
+            v.RepeatCount, tostring(v.Reverses), v.DelayTime
+        )
+    end,
+    ["PhysicalProperties"] = function(v)
+        return ("PhysicalProperties.new(%s, %s, %s, %s, %s)"):format(
+            v.Density, v.Friction, v.Elasticity, v.FrictionWeight, v.ElasticityWeight
+        )
+    end,
+    ["EnumItem"] = function(v) return tostring(v) end,
+    ["Enum"]     = function(v) return tostring(v) end,
+    ["Enums"]    = function()  return "Enum" end,
+    ["Axes"]     = function(v) return ("Axes.new(%s)"):format(tostring(v)) end,
+    ["Faces"]    = function(v) return ("Faces.new(%s)"):format(tostring(v)) end,
+
+    ["Font"] = function(v)
+        return ('Font.new(%q, Enum.FontWeight.%s, Enum.FontStyle.%s)'):format(
+            v.Family, v.Weight.Name, v.Style.Name
+        )
+    end,
+    ["PathWaypoint"] = function(v)
+        return ("PathWaypoint.new(%s, Enum.PathWaypointAction.%s)"):format(
+            Serializer.serialize(v.Position), v.Action.Name
+        )
+    end,
+    ["DateTime"] = function(v)
+        return ("DateTime.fromUnixTimestamp(%d)"):format(v.UnixTimestamp)
+    end,
+
+    ["RBXScriptSignal"]     = function() return '"<Signal>"' end,
+    ["RBXScriptConnection"] = function() return '"<Connection>"' end,
+    ["buffer"]              = function() return '"<buffer>"' end,
+    ["function"]            = function() return '"<function>"' end,
+}
+
+function Serializer.serialize(value, indent)
+    indent = indent or 1
+    local valueType = typeof(value)
+
+    -- Check direct handlers first
+    local handler = TYPE_HANDLERS[valueType]
+    if handler then return handler(value) end
+
+    -- Table handling
+    if valueType == "table" then
+        if next(value) == nil then return "{}" end
+
+        local parts = {}
+        local padding = string.rep("    ", indent)
+        local closePad = string.rep("    ", indent - 1)
+
+        -- Detect array
+        local isArray = true
+        local count = 0
+        for k in pairs(value) do
+            count = count + 1
+            if k ~= count then isArray = false; break end
+        end
+
+        local iterator = isArray and ipairs or pairs
+        for k, v in iterator(value) do
+            local keyStr = ""
+            if not isArray then
+                if type(k) == "string" then
+                    keyStr = k:match("^[%a_][%w_]*$") and (k .. " = ") or ('["' .. k .. '"] = ')
+                else
+                    keyStr = "[" .. Serializer.serialize(k, indent + 1) .. "] = "
+                end
+            end
+            parts[#parts + 1] = padding .. keyStr .. Serializer.serialize(v, indent + 1)
+        end
+
+        return "{\n" .. table.concat(parts, ",\n") .. "\n" .. closePad .. "}"
+    end
+
+    -- Fallback
+    return typeof(value) .. ".new(" .. tostring(value) .. ")"
+end
+
+function Serializer.serializeArgs(args)
+    local parts = {}
+    for _, v in ipairs(args) do
+        parts[#parts + 1] = Serializer.serialize(v)
+    end
+    return table.concat(parts, ", ")
+end
+
+-- ════════════════════════════════════════════════
+-- SECTION 11: SYNTAX HIGHLIGHTER (RichText)
+-- ════════════════════════════════════════════════
+
+local Highlighter = {}
+
+local ROBLOX_TYPES = {
+    "Vector3", "Vector2", "CFrame", "Color3", "BrickColor", "UDim2", "UDim",
+    "Ray", "Rect", "Region3", "NumberRange", "NumberSequence", "ColorSequence",
+    "TweenInfo", "PhysicalProperties", "NumberSequenceKeypoint",
+    "ColorSequenceKeypoint", "Enum", "DateTime", "Font",
+}
+
+local LUA_KEYWORDS = {
+    "local", "function", "end", "if", "then", "else", "elseif", "while", "do",
+    "for", "in", "repeat", "until", "return", "break", "continue", "and", "or",
+    "not", "task",
+}
+
+function Highlighter.apply(code)
+    local result = code
+    -- Escape RichText characters
+    result = result:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
+
+    -- Strings (green)
+    result = result:gsub('"(.-)"', '<font color="#98C379">"%1"</font>')
+
+    -- Numbers (orange) — after commas, parens, spaces
+    result = result:gsub("(%s)(%d+%.?%d*)",  '%1<font color="#D19A66">%2</font>')
+    result = result:gsub("%((%d+%.?%d*)",    '(<font color="#D19A66">%1</font>')
+    result = result:gsub(",(%s*)(%d+%.?%d*)", ',<font color="#D19A66">%1%2</font>')
+
+    -- Booleans & nil (orange)
+    for _, literal in ipairs({"true", "false", "nil"}) do
+        result = result:gsub("(" .. literal .. ")", '<font color="#D19A66">%1</font>')
+    end
+
+    -- Type constructors (cyan)
+    for _, typeName in ipairs(ROBLOX_TYPES) do
+        result = result:gsub(typeName, '<font color="#56B6C2">' .. typeName .. '</font>')
+    end
+
+    -- Keywords (purple)
+    for _, kw in ipairs(LUA_KEYWORDS) do
+        result = result:gsub(
+            "(%s)" .. kw .. "(%s)",
+            '%1<font color="#C678DD">' .. kw .. '</font>%2'
+        )
+    end
+
+    -- Method calls (blue)
+    result = result:gsub(":([%w_]+)%(", ':<font color="#61AFEF">%1</font>(')
+
+    -- Comments (gray)
+    result = result:gsub("(%-%-[^\n]*)", '<font color="#5C6370">%1</font>')
+
+    return result
+end
+
+-- ════════════════════════════════════════════════
+-- SECTION 12: UI BUILDER UTILITIES
+-- ════════════════════════════════════════════════
+
+local UI = {}
+
+function UI.create(className, properties, children)
+    local instance = Instance.new(className)
+    for key, value in pairs(properties or {}) do
+        instance[key] = value
+    end
+    for _, child in ipairs(children or {}) do
+        child.Parent = instance
+    end
+    return instance
+end
+
+function UI.corner(parent, radius)
+    return UI.create("UICorner", {
+        CornerRadius = UDim.new(0, radius or 6),
+        Parent = parent,
+    })
+end
+
+function UI.stroke(parent, color, thickness)
+    return UI.create("UIStroke", {
+        Color = color or Colors.Border,
+        Thickness = thickness or 1,
+        Parent = parent,
+    })
+end
+
+function UI.padding(parent, top, bottom, left, right)
+    return UI.create("UIPadding", {
+        PaddingTop    = UDim.new(0, top or 4),
+        PaddingBottom = UDim.new(0, bottom or 4),
+        PaddingLeft   = UDim.new(0, left or 4),
+        PaddingRight  = UDim.new(0, right or 4),
+        Parent = parent,
+    })
+end
+
+function UI.tween(instance, properties, duration)
+    local info = TweenInfo.new(duration or 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    local tween = Services.Tween:Create(instance, info, properties)
+    tween:Play()
+    return tween
+end
+
+function UI.applyHover(button, normalColor, hoverColor)
+    normalColor = normalColor or Colors.Button
+    hoverColor = hoverColor or Colors.ButtonH
+    button.MouseEnter:Connect(function()
+        UI.tween(button, { BackgroundColor3 = hoverColor }, 0.12)
+    end)
+    button.MouseLeave:Connect(function()
+        UI.tween(button, { BackgroundColor3 = normalColor }, 0.12)
+    end)
+end
+
+-- ════════════════════════════════════════════════
+-- SECTION 13: GUI CONSTRUCTION
+-- ════════════════════════════════════════════════
+
+-- Root ScreenGui
+local Gui = UI.create("ScreenGui", {
+    Name = GUI_ID,
+    ResetOnSpawn = false,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+})
+Compat.protectGui(Gui)
+
+-- ── Mini Pill (collapsed mode) ──
+local MiniPill = UI.create("TextButton", {
+    Text = "⬡",
+    Size = UDim2.new(0, 40, 0, 40),
+    Position = UDim2.new(0, 10, 0.5, -20),
+    BackgroundColor3 = Colors.Accent,
+    Font = Enum.Font.GothamBold,
+    TextSize = 18,
+    TextColor3 = Colors.Bg,
+    Active = true,
+    Draggable = true,
+    Visible = false,
+    ZIndex = 100,
+    Parent = Gui,
+})
+UI.corner(MiniPill, 20)
+UI.stroke(MiniPill, Colors.AccDark, 2)
+
+-- ── Main Frame ──
+local MainFrame = UI.create("Frame", {
+    Name = "Main",
+    Size = UDim2.new(0, 660, 0, 440),
+    Position = UDim2.new(0.12, 0, 0.15, 0),
+    BackgroundColor3 = Colors.Bg,
+    Active = true,
+    Draggable = true,
+    ClipsDescendants = true,
+    Parent = Gui,
+})
+UI.corner(MainFrame, 10)
+UI.stroke(MainFrame, Colors.Border)
+
+-- ── Resize Handle ──
+do
+    local handle = UI.create("TextButton", {
+        Text = "⋮⋮",
+        Size = UDim2.new(0, 18, 0, 18),
+        Position = UDim2.new(1, -20, 1, -20),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.GothamBold,
+        TextSize = 10,
+        TextColor3 = Colors.TextDark,
+        ZIndex = 50,
+        Parent = MainFrame,
+    })
+
+    local dragging, dragOrigin, originalSize
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            dragOrigin = input.Position
+            originalSize = MainFrame.Size
+        end
+    end)
+    Services.Input.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local delta = input.Position - dragOrigin
+            MainFrame.Size = UDim2.new(
+                0, math.max(400, originalSize.X.Offset + delta.X),
+                0, math.max(250, originalSize.Y.Offset + delta.Y)
+            )
+        end
+    end)
+    Services.Input.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+        end
+    end)
+end
+
+-- ── Header Bar ──
+local Header = UI.create("Frame", {
+    Size = UDim2.new(1, 0, 0, 38),
+    BackgroundColor3 = Colors.Bg2,
+    Parent = MainFrame,
+})
+UI.corner(Header, 10)
+-- Bottom fill to remove lower corners
+UI.create("Frame", {
+    Size = UDim2.new(1, 0, 0, 12),
+    Position = UDim2.new(0, 0, 1, -12),
+    BackgroundColor3 = Colors.Bg2,
+    BorderSizePixel = 0,
+    Parent = Header,
+})
+UI.create("UIGradient", {
+    Color = ColorSequence.new(Colors.Accent, Colors.AccDark),
+    Rotation = 90,
+    Parent = Header,
+})
+
+-- Title
+UI.create("TextLabel", {
+    Text = "⬡ UmbraSpy",
+    Size = UDim2.new(0, 110, 1, 0),
+    Position = UDim2.new(0, 12, 0, 0),
+    BackgroundTransparency = 1,
+    Font = Enum.Font.GothamBold,
+    TextSize = 15,
+    TextColor3 = Colors.Bg,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Parent = Header,
+})
+UI.create("TextLabel", {
+    Text = "v6.0",
+    Size = UDim2.new(0, 28, 0, 14),
+    Position = UDim2.new(0, 116, 0, 15),
+    BackgroundTransparency = 1,
+    Font = Enum.Font.Gotham,
+    TextSize = 9,
+    TextColor3 = Colors.Bg3,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Parent = Header,
+})
+
+-- Stats label
+local StatsLabel = UI.create("TextLabel", {
+    Text = "0 calls | 0/s | 0 unique",
+    Size = UDim2.new(0, 220, 0, 16),
+    Position = UDim2.new(0, 150, 0, 11),
+    BackgroundTransparency = 1,
+    Font = Enum.Font.Gotham,
+    TextSize = 10,
+    TextColor3 = Color3.fromRGB(0, 80, 85),
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Parent = Header,
+})
+
+-- ── Header Control Buttons ──
+local HeaderButtons = {}
+
+local function createHeaderButton(text, order, width)
+    width = width or 28
+    local btn = UI.create("TextButton", {
+        Text = text,
+        Size = UDim2.new(0, width, 0, 28),
+        Position = UDim2.new(1, -((width + 4) * order) - 2, 0, 5),
+        BackgroundColor3 = Color3.fromRGB(0, 140, 145),
+        Font = Enum.Font.GothamBold,
+        TextSize = 14,
+        TextColor3 = Colors.Bg,
+        ZIndex = 5,
+        Parent = Header,
+    })
+    UI.corner(btn, 6)
+    return btn
+end
+
+HeaderButtons.Close   = createHeaderButton("×", 1)
+HeaderButtons.Min     = createHeaderButton("—", 2)
+HeaderButtons.Pause   = createHeaderButton("▐▐", 3)
+HeaderButtons.Mini    = createHeaderButton("◉", 4)
+HeaderButtons.Scroll  = createHeaderButton("↓", 5)
+HeaderButtons.Compact = createHeaderButton("≡", 6)
+
+HeaderButtons.Scroll.BackgroundColor3 = Settings.AutoScroll
+    and Color3.fromRGB(0, 140, 145)
+    or Color3.fromRGB(100, 50, 50)
+
+HeaderButtons.Compact.BackgroundColor3 = Settings.CompactMode
+    and Colors.Yellow
+    or Color3.fromRGB(0, 140, 145)
+
+-- ── Search Box ──
+local SearchFrame = UI.create("Frame", {
+    Size = UDim2.new(0, 150, 0, 24),
+    Position = UDim2.new(1, -370, 0, 7),
+    BackgroundColor3 = Color3.fromRGB(0, 95, 100),
+    Parent = Header,
+})
+UI.corner(SearchFrame, 6)
+
+local SearchBox = UI.create("TextBox", {
+    Text = "",
+    PlaceholderText = "🔍 Search...",
+    Size = UDim2.new(1, -8, 1, 0),
+    Position = UDim2.new(0, 4, 0, 0),
+    BackgroundTransparency = 1,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    TextColor3 = Colors.Text,
+    PlaceholderColor3 = Color3.fromRGB(0, 65, 70),
+    TextXAlignment = Enum.TextXAlignment.Left,
+    ClearTextOnFocus = false,
+    Parent = SearchFrame,
+})
+
+-- ── Tab Bar ──
+local TabBar = UI.create("Frame", {
+    Size = UDim2.new(1, 0, 0, 28),
+    Position = UDim2.new(0, 0, 0, 38),
+    BackgroundColor3 = Colors.Bg2,
+    BorderSizePixel = 0,
+    Parent = MainFrame,
+})
+UI.create("UIListLayout", {
+    FillDirection = Enum.FillDirection.Horizontal,
+    Padding = UDim.new(0, 0),
+    Parent = TabBar,
+})
+
+local TAB_DEFS = {
+    { Name = "All",    Color = Colors.Accent  },
+    { Name = "Events", Color = Colors.TagEvent },
+    { Name = "Funcs",  Color = Colors.TagFunc  },
+    { Name = "HTTP",   Color = Colors.TagHTTP  },
+    { Name = "Bind",   Color = Colors.TagBind  },
+}
+
+local TabButtons = {}
+local TabIndicators = {}
+
+for i, def in ipairs(TAB_DEFS) do
+    local tabBtn = UI.create("TextButton", {
+        Text = def.Name,
+        Size = UDim2.new(0, 66, 1, 0),
+        BackgroundColor3 = Colors.Bg2,
+        BorderSizePixel = 0,
+        Font = Enum.Font.GothamSemibold,
+        TextSize = 11,
+        TextColor3 = i == 1 and Colors.Text or Colors.TextDim,
+        LayoutOrder = i,
+        Parent = TabBar,
+    })
+
+    local indicator = UI.create("Frame", {
+        Size = UDim2.new(0.6, 0, 0, 2),
+        Position = UDim2.new(0.2, 0, 1, -2),
+        BackgroundColor3 = def.Color,
+        Visible = (i == 1),
+        BorderSizePixel = 0,
+        Parent = tabBtn,
+    })
+    UI.corner(indicator, 1)
+
+    TabButtons[i] = tabBtn
+    TabIndicators[i] = indicator
+end
+
+-- ── Status Bar ──
+local StatusBar = UI.create("Frame", {
+    Size = UDim2.new(1, 0, 0, 20),
+    Position = UDim2.new(0, 0, 1, -20),
+    BackgroundColor3 = Colors.Bg2,
+    BorderSizePixel = 0,
+    ZIndex = 10,
+    Parent = MainFrame,
+})
+UI.corner(StatusBar, 4)
+UI.create("Frame", {
+    Size = UDim2.new(1, 0, 0, 6),
+    BackgroundColor3 = Colors.Bg2,
+    BorderSizePixel = 0,
+    Parent = StatusBar,
+})
+
+local StatusLabel = UI.create("TextLabel", {
+    Text = "⬡ Ready | Hooks: ✓ | Uptime: 0s",
+    Size = UDim2.new(1, -12, 1, 0),
+    Position = UDim2.new(0, 6, 0, 0),
+    BackgroundTransparency = 1,
+    Font = Enum.Font.Code,
+    TextSize = 9,
+    TextColor3 = Colors.TextDark,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    ZIndex = 11,
+    Parent = StatusBar,
+})
+
+local HookStatusDot = UI.create("Frame", {
+    Size = UDim2.new(0, 6, 0, 6),
+    Position = UDim2.new(1, -14, 0, 7),
+    BackgroundColor3 = Colors.Green,
+    ZIndex = 11,
+    Parent = StatusBar,
+})
+UI.corner(HookStatusDot, 3)
+
+-- ── Content Area ──
+local ContentFrame = UI.create("Frame", {
+    Size = UDim2.new(1, 0, 1, -86),
+    Position = UDim2.new(0, 0, 0, 66),
+    BackgroundTransparency = 1,
+    ClipsDescendants = true,
+    Parent = MainFrame,
+})
+
+-- ── Left Panel (Remote List) ──
+local LeftPanel = UI.create("Frame", {
+    Size = UDim2.new(0, 235, 1, 0),
+    BackgroundColor3 = Colors.Bg,
+    BorderSizePixel = 0,
+    Parent = ContentFrame,
+})
+
+local RemoteList = UI.create("ScrollingFrame", {
+    Size = UDim2.new(1, 0, 1, 0),
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 4,
+    ScrollBarImageColor3 = Colors.AccDim,
+    CanvasSize = UDim2.new(0, 0, 0, 0),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    Parent = LeftPanel,
+})
+UI.padding(RemoteList, 4, 4, 6, 6)
+UI.create("UIListLayout", {
+    SortOrder = Enum.SortOrder.LayoutOrder,
+    Padding = UDim.new(0, 2),
+    Parent = RemoteList,
+})
+
+-- Divider
+UI.create("Frame", {
+    Size = UDim2.new(0, 1, 1, 0),
+    Position = UDim2.new(0, 235, 0, 0),
+    BackgroundColor3 = Colors.Border,
+    BorderSizePixel = 0,
+    Parent = ContentFrame,
+})
+
+-- ── Right Panel (Inspector) ──
+local RightPanel = UI.create("Frame", {
+    Size = UDim2.new(1, -236, 1, 0),
+    Position = UDim2.new(0, 236, 0, 0),
+    BackgroundColor3 = Colors.Bg,
+    BorderSizePixel = 0,
+    ClipsDescendants = true,
+    Parent = ContentFrame,
+})
+
+local InspectorHeader = UI.create("TextLabel", {
+    Text = "Select a remote to inspect",
+    Size = UDim2.new(1, 0, 0, 28),
+    BackgroundColor3 = Colors.Bg2,
+    BorderSizePixel = 0,
+    Font = Enum.Font.GothamSemibold,
+    TextSize = 12,
+    TextColor3 = Colors.TextDim,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Parent = RightPanel,
+})
+UI.padding(InspectorHeader, 0, 0, 8, 0)
+
+-- Code View (syntax highlighted RichText)
+local CodeScroll = UI.create("ScrollingFrame", {
+    Size = UDim2.new(1, -8, 0, 100),
+    Position = UDim2.new(0, 4, 0, 32),
+    BackgroundColor3 = Colors.Bg3,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 4,
+    ScrollBarImageColor3 = Colors.AccDim,
+    CanvasSize = UDim2.new(0, 0, 0, 0),
+    AutomaticCanvasSize = Enum.AutomaticSize.XY,
+    Parent = RightPanel,
+})
+UI.corner(CodeScroll, 6)
+UI.padding(CodeScroll, 6, 6, 8, 8)
+
+local CodeLabel = UI.create("TextLabel", {
+    Text = '<font color="#5C6370">-- Code will appear here</font>',
+    Size = UDim2.new(0, 10000, 0, 10000),
+    BackgroundTransparency = 1,
+    Font = Enum.Font.Code,
+    TextSize = 13,
+    TextColor3 = Colors.Text,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+    TextWrapped = false,
+    AutomaticSize = Enum.AutomaticSize.XY,
+    RichText = true,
+    Parent = CodeScroll,
+})
+
+-- Callstack display
+local CallstackLabel = UI.create("TextLabel", {
+    Text = "",
+    Size = UDim2.new(1, -8, 0, 0),
+    Position = UDim2.new(0, 4, 0, 136),
+    BackgroundTransparency = 1,
+    Font = Enum.Font.Code,
+    TextSize = 11,
+    TextColor3 = Colors.TextDark,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+    AutomaticSize = Enum.AutomaticSize.Y,
+    RichText = true,
+    Parent = RightPanel,
+})
+
+-- ── Arg History Navigation ──
+local HistoryFrame = UI.create("Frame", {
+    Size = UDim2.new(1, -8, 0, 22),
+    Position = UDim2.new(0, 4, 0, 136),
+    BackgroundTransparency = 1,
+    Visible = false,
+    Parent = RightPanel,
+})
+
+local HistoryLabel = UI.create("TextLabel", {
+    Text = "Call 1/1",
+    Size = UDim2.new(1, -60, 1, 0),
+    Position = UDim2.new(0, 30, 0, 0),
+    BackgroundTransparency = 1,
+    Font = Enum.Font.Gotham,
+    TextSize = 10,
+    TextColor3 = Colors.TextDim,
+    Parent = HistoryFrame,
+})
+
+local HistPrevBtn = UI.create("TextButton", {
+    Text = "◀",
+    Size = UDim2.new(0, 24, 0, 20),
+    BackgroundColor3 = Colors.Button,
+    Font = Enum.Font.GothamBold,
+    TextSize = 12,
+    TextColor3 = Colors.Text,
+    Parent = HistoryFrame,
+})
+UI.corner(HistPrevBtn, 4)
+UI.applyHover(HistPrevBtn)
+
+local HistNextBtn = UI.create("TextButton", {
+    Text = "▶",
+    Size = UDim2.new(0, 24, 0, 20),
+    Position = UDim2.new(1, -24, 0, 0),
+    BackgroundColor3 = Colors.Button,
+    Font = Enum.Font.GothamBold,
+    TextSize = 12,
+    TextColor3 = Colors.Text,
+    Parent = HistoryFrame,
+})
+UI.corner(HistNextBtn, 4)
+UI.applyHover(HistNextBtn)
+
+-- Script path label
+local PathLabel = UI.create("TextLabel", {
+    Text = "",
+    Size = UDim2.new(1, -8, 0, 16),
+    Position = UDim2.new(0, 4, 0, 160),
+    BackgroundTransparency = 1,
+    Font = Enum.Font.Gotham,
+    TextSize = 10,
+    TextColor3 = Colors.TextDark,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+    Parent = RightPanel,
+})
+
+-- ── Action Buttons Panel ──
+local ActionScroll = UI.create("ScrollingFrame", {
+    Size = UDim2.new(1, -8, 1, -182),
+    Position = UDim2.new(0, 4, 0, 178),
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 3,
+    ScrollBarImageColor3 = Colors.AccDim,
+    CanvasSize = UDim2.new(0, 0, 0, 0),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    Parent = RightPanel,
+})
+UI.create("UIListLayout", {
+    SortOrder = Enum.SortOrder.LayoutOrder,
+    Padding = UDim.new(0, 3),
+    Parent = ActionScroll,
+})
+
+local function createActionButton(label, order, color)
+    local btn = UI.create("TextButton", {
+        Text = "  " .. label,
+        Size = UDim2.new(1, -4, 0, 26),
+        BackgroundColor3 = Colors.Button,
+        Font = Enum.Font.GothamSemibold,
+        TextSize = 11,
+        TextColor3 = color or Colors.Text,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        LayoutOrder = order,
+        Parent = ActionScroll,
+    })
+    UI.corner(btn, 5)
+    UI.applyHover(btn)
+    return btn
+end
+
+-- All action buttons in organized groups
+local Actions = {
+    -- Core actions
+    Copy         = createActionButton("📋 Copy Code", 1),
+    Execute      = createActionButton("▶ Execute", 2),
+    CopyPath     = createActionButton("📁 Copy Script Path", 3),
+    Decompile    = createActionButton("🔓 Decompile Script", 4),
+
+    -- Remote management
+    Unstack      = createActionButton("📊 Unstack Remote", 10),
+    Ignore       = createActionButton("🔇 Ignore Remote", 11),
+    Block        = createActionButton("🚫 Block Remote", 12, Colors.Red),
+    Pin          = createActionButton("📌 Pin to Top", 13, Colors.Yellow),
+
+    -- Repeat/Fire
+    RepeatFire5  = createActionButton("🔄 Repeat Fire (5x)", 20, Colors.Orange),
+    RepeatFire10 = createActionButton("🔄 Repeat Fire (10x)", 21, Colors.Orange),
+    RepeatFire50 = createActionButton("🔄 Repeat Fire (50x)", 22, Colors.Red),
+    CustomRepeat = createActionButton("🔢 Custom Repeat Fire", 23, Colors.Orange),
+    FireDelay    = createActionButton("⏱ Fire with Delay (1s)", 24, Colors.Orange),
+    AutoFire     = createActionButton("⚡ Auto-Fire Toggle", 25, Colors.Red),
+
+    -- Copy variants
+    CopyLoop     = createActionButton("🔁 Copy While Loop", 30),
+    CopyReturn   = createActionButton("↩ Execute & Copy Return", 31),
+    CopyJSON     = createActionButton("📦 Copy as JSON", 32, Colors.Blue),
+    CopyFunc     = createActionButton("🧩 Copy as Function", 33, Colors.Blue),
+    CopyTable    = createActionButton("📊 Copy Args as Table", 34, Colors.Purple),
+    CopyCallstack = createActionButton("📇 Copy Callstack", 35),
+    CopyFull     = createActionButton("📜 Copy Full Script", 36),
+    CopyAll      = createActionButton("📋 Copy All Logged Codes", 37),
+    LogReturn    = createActionButton("📥 Log Return Value", 38, Colors.Green),
+
+    -- Diff & analysis
+    Diff         = createActionButton("🔀 Diff Last 2 Calls", 40, Colors.Purple),
+    ConnCount    = createActionButton("🔌 Count Connections", 41, Colors.Accent),
+    Disconnect   = createActionButton("🔌 Disconnect Signals", 42, Colors.Red),
+
+    -- Toggles
+    Theme        = createActionButton("🎨 Switch Theme", 50, Colors.Purple),
+    SpyGlobals   = createActionButton("🌐 Toggle Global Spy", 51, Settings.SpyGlobals and Colors.Green or Colors.TextDim),
+    SpyConsole   = createActionButton("📝 Toggle Console Spy", 52, Settings.SpyConsole and Colors.Green or Colors.TextDim),
+    Watcher      = createActionButton("👁 Toggle Remote Watcher", 53, Settings.WatchRemotes and Colors.Green or Colors.TextDim),
+    AntiDetect   = createActionButton("🛡 Toggle Anti-Detect", 54, Settings.AntiDetect and Colors.Green or Colors.TextDim),
+    Whitelist    = createActionButton("✅ Toggle Whitelist Mode", 55, Colors.TextDim),
+
+    -- Webhook
+    WebhookSet   = createActionButton("🔗 Set Webhook URL", 60, Colors.Blue),
+    WebhookSend  = createActionButton("📡 Send to Webhook", 61, Colors.Blue),
+
+    -- Data management
+    SaveLists    = createActionButton("💿 Save Ignore/Block Lists", 70, Colors.Green),
+    LoadLists    = createActionButton("📂 Load Ignore/Block Lists", 71, Colors.Green),
+    Export       = createActionButton("💾 Export Logs", 72),
+    ClearAll     = createActionButton("🗑 Clear All Logs", 73),
+    ForceGC      = createActionButton("🧹 Force Garbage Collect", 74, Colors.TextDim),
+}
+
+-- ── Toast Notification ──
+local ToastFrame = UI.create("Frame", {
+    Size = UDim2.new(0, 220, 0, 34),
+    Position = UDim2.new(0.5, -110, 1, 50),
+    BackgroundColor3 = Colors.Bg2,
+    ZIndex = 100,
+    Parent = Gui,
+})
+UI.corner(ToastFrame, 8)
+UI.stroke(ToastFrame, Colors.Accent)
+
+local ToastLabel = UI.create("TextLabel", {
+    Text = "",
+    Size = UDim2.new(1, 0, 1, 0),
+    BackgroundTransparency = 1,
+    Font = Enum.Font.GothamSemibold,
+    TextSize = 12,
+    TextColor3 = Colors.Green,
+    ZIndex = 101,
+    Parent = ToastFrame,
+})
+
+local function showToast(message, color)
+    ToastLabel.Text = message
+    ToastLabel.TextColor3 = color or Colors.Green
+    ToastFrame.Position = UDim2.new(0.5, -110, 1, 50)
+    UI.tween(ToastFrame, { Position = UDim2.new(0.5, -110, 1, -48) }, 0.25)
+    task.delay(1.5, function()
+        UI.tween(ToastFrame, { Position = UDim2.new(0.5, -110, 1, 50) }, 0.25)
+    end)
+end
+
+-- ════════════════════════════════════════════════
+-- SECTION 14: TAB & FILTER LOGIC
+-- ════════════════════════════════════════════════
+
+local function entryMatchesTab(entry)
+    local tab = State.CurrentTab
+    if tab == "All"    then return true end
+    if tab == "Events" then return entry.IsEvent and not entry.IsBind end
+    if tab == "Funcs"  then return not entry.IsEvent and not entry.IsHTTP and not entry.IsBind end
+    if tab == "HTTP"   then return entry.IsHTTP end
+    if tab == "Bind"   then return entry.IsBind end
+    return true
+end
+
+local function applyFilters()
+    local searchText = SearchBox.Text:lower()
+    for i, widget in pairs(State.Widgets) do
+        local entry = State.Entries[i]
+        if entry then
+            local matchesTab = entryMatchesTab(entry)
+            local matchesSearch = searchText == "" or entry.Name:lower():find(searchText, 1, true)
+            widget.Visible = matchesTab and matchesSearch and true or false
+        end
+    end
+end
+
+local function switchTab(tabName)
+    State.CurrentTab = tabName
+    for i, def in ipairs(TAB_DEFS) do
+        local isActive = def.Name == tabName
+        TabIndicators[i].Visible = isActive
+        TabButtons[i].TextColor3 = isActive and Colors.Text or Colors.TextDim
+    end
+    applyFilters()
+end
+
+-- Connect tab buttons
+for i, def in ipairs(TAB_DEFS) do
+    TabButtons[i].MouseButton1Click:Connect(function()
+        switchTab(def.Name)
+    end)
+end
+
+SearchBox:GetPropertyChangedSignal("Text"):Connect(applyFilters)
+
+-- ════════════════════════════════════════════════
+-- SECTION 15: CODE GENERATION
+-- ════════════════════════════════════════════════
+
+local CodeGen = {}
+
+function CodeGen.remoteCall(entry, args)
+    args = args or entry.Args
+    local method = entry.IsEvent and ":FireServer(" or ":InvokeServer("
+    return Util.getPath(entry.Remote) .. method .. Serializer.serializeArgs(args) .. ")"
+end
+
+function CodeGen.full(entry)
+    if entry.IsHTTP then
+        local code = "-- HTTP " .. tostring(entry.Method or "GET") .. " Request\n"
+        code = code .. "-- URL: " .. tostring(entry.URL or "?")
+        if entry.Args and next(entry.Args) then
+            code = code .. "\n\nrequest(" .. Serializer.serialize(entry.Args) .. ")"
+        end
+        return code
+    end
+
+    return "-- Generated by UmbraSpy V6.0\n\n" .. CodeGen.remoteCall(entry)
+end
+
+function CodeGen.whileLoop(entry)
+    return "while task.wait() do\n    " .. CodeGen.remoteCall(entry) .. "\nend"
+end
+
+function CodeGen.asFunction(entry)
+    local safeName = entry.Name:gsub("%W", "_"):sub(1, 30)
+    local method = entry.IsEvent and ":FireServer(" or ":InvokeServer("
+
+    local code = "-- Auto-generated function by UmbraSpy V6.0\n"
+    code = code .. "local function fire_" .. safeName .. "(...)\n"
+    code = code .. "    local args = {...}\n"
+    code = code .. "    if #args == 0 then\n"
+
+    local varNames = {}
+    for i, v in ipairs(entry.Args) do
+        local varName = "arg" .. i
+        code = code .. "        local " .. varName .. " = " .. Serializer.serialize(v) .. "\n"
+        varNames[#varNames + 1] = varName
+    end
+
+    code = code .. "        " .. Util.getPath(entry.Remote) .. method .. table.concat(varNames, ", ") .. ")\n"
+    code = code .. "    else\n"
+    code = code .. "        " .. Util.getPath(entry.Remote) .. method .. "unpack(args))\n"
+    code = code .. "    end\n"
+    code = code .. "end\n"
+    return code
+end
+
+function CodeGen.fullWithVars(entry)
+    local method = entry.IsEvent and ":FireServer(" or ":InvokeServer("
+    local code = "-- Full script generated by UmbraSpy V6.0\n"
+    code = code .. "-- Remote: " .. entry.Name .. "\n"
+    code = code .. "-- Type: " .. (entry.IsEvent and "RemoteEvent" or "RemoteFunction") .. "\n"
+    code = code .. "-- Fires: " .. entry.Count .. "\n\n"
+
+    local varNames = {}
+    for i, v in ipairs(entry.Args) do
+        local varName = "arg" .. i
+        code = code .. "local " .. varName .. " = " .. Serializer.serialize(v) .. "\n"
+        varNames[#varNames + 1] = varName
+    end
+
+    code = code .. "\n" .. Util.getPath(entry.Remote) .. method .. table.concat(varNames, ", ") .. ")\n"
+    return code
+end
+
+-- ════════════════════════════════════════════════
+-- SECTION 16: WIDGET BUILDER
+-- ════════════════════════════════════════════════
+
+local function createEntryWidget(index, entry)
+    local tagColor = entry.IsBind and Colors.TagBind
+        or entry.IsHTTP and Colors.TagHTTP
+        or entry.IsEvent and Colors.TagEvent
+        or Colors.TagFunc
+
+    local tagLabel = entry.IsBind and "BND"
+        or entry.IsHTTP and "HTTP"
+        or entry.IsEvent and "EVT"
+        or "FNC"
+
+    local rowHeight = Settings.CompactMode and 24 or 30
+    local isPinned = entry.Pinned
+
+    local btn = UI.create("TextButton", {
+        Text = "",
+        Size = UDim2.new(1, 0, 0, rowHeight),
+        BackgroundColor3 = Colors.Bg2,
+        LayoutOrder = isPinned and (-1000 + index) or index,
+        AutoButtonColor = false,
+    })
+    UI.corner(btn, 5)
+
+    -- Color indicator bar
+    UI.create("Frame", {
+        Size = UDim2.new(0, 3, 0, rowHeight - 10),
+        Position = UDim2.new(0, 4, 0, 5),
+        BackgroundColor3 = tagColor,
+        BorderSizePixel = 0,
+        Parent = btn,
+    })
+
+    -- Pin icon
+    UI.create("TextLabel", {
+        Text = "📌",
+        Size = UDim2.new(0, 14, 1, 0),
+        Position = UDim2.new(0, 10, 0, 0),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.Gotham,
+        TextSize = 10,
+        Visible = isPinned or false,
+        Parent = btn,
+    })
+
+    -- Call count
+    local countLabel = UI.create("TextLabel", {
+        Name = "Count",
+        Text = "1",
+        Size = UDim2.new(0, 26, 1, 0),
+        Position = UDim2.new(0, isPinned and 24 or 12, 0, 0),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.GothamBold,
+        TextSize = 10,
+        TextColor3 = Colors.TextDim,
+        Parent = btn,
+    })
+
+    -- Timestamp
+    local tsLabel = UI.create("TextLabel", {
+        Name = "TS",
+        Text = os.date("%H:%M:%S"),
+        Size = UDim2.new(0, 48, 1, 0),
+        Position = UDim2.new(0, isPinned and 48 or 36, 0, 0),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.Code,
+        TextSize = 9,
+        TextColor3 = Colors.TextDark,
+        Parent = btn,
+    })
+
+    -- Remote name
+    local nameOffset = isPinned and 98 or 86
+    UI.create("TextLabel", {
+        Name = "RName",
+        Text = entry.Name,
+        Size = UDim2.new(1, -nameOffset - 40, 1, 0),
+        Position = UDim2.new(0, nameOffset, 0, 0),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.Gotham,
+        TextSize = 11,
+        TextColor3 = Colors.Text,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        Parent = btn,
+    })
+
+    -- Type badge
+    local badge = UI.create("TextLabel", {
+        Text = tagLabel,
+        Size = UDim2.new(0, 30, 0, 14),
+        Position = UDim2.new(1, -36, 0, (rowHeight - 14) / 2),
+        BackgroundColor3 = tagColor,
+        BackgroundTransparency = 0.75,
+        Font = Enum.Font.GothamBold,
+        TextSize = 8,
+        TextColor3 = tagColor,
+        Parent = btn,
+    })
+    UI.corner(badge, 3)
+
+    UI.applyHover(btn, Colors.Bg2, Colors.Bg3)
+
+    -- Right-click = quick copy
+    btn.MouseButton2Click:Connect(function()
+        if entry.IsHTTP then
+            setclipboard(entry.URL or "")
+        else
+            setclipboard(CodeGen.remoteCall(entry))
+        end
+        showToast("Quick copied!", Colors.Green)
+    end)
+
+    -- Left-click = inspect
+    btn.MouseButton1Click:Connect(function()
+        if State.SelectedWidget then
+            UI.tween(State.SelectedWidget, { BackgroundColor3 = Colors.Bg2 }, 0.1)
+        end
+        State.SelectedWidget = btn
+        UI.tween(btn, { BackgroundColor3 = Colors.Bg3 }, 0.1)
+        State.SelectedRemote = entry.Remote
+        State.SelectedEntry = index
+
+        InspectorHeader.Text = (entry.IsBind and "Bindable: " or entry.IsHTTP and "HTTP: " or "Info: ") .. entry.Name
+
+        -- Code display
+        CodeLabel.Text = Highlighter.apply(CodeGen.full(entry))
+
+        -- Callstack
+        if entry.Callstack and #entry.Callstack > 0 then
+            CallstackLabel.Text = Highlighter.apply(Util.formatCallstack(entry.Callstack))
+            CallstackLabel.Visible = true
+        else
+            CallstackLabel.Text = ""
+            CallstackLabel.Visible = false
+        end
+
+        -- Script path
+        PathLabel.Text = entry.CallingScript and ("📜 " .. Util.getPath(entry.CallingScript)) or ""
+
+        -- Arg history
+        local hist = State.ArgHistory[entry.Remote]
+        if hist and #hist > 1 then
+            State.HistoryIndex = #hist
+            HistoryLabel.Text = ("Call %d/%d"):format(State.HistoryIndex, #hist)
+            HistoryFrame.Visible = true
+        else
+            HistoryFrame.Visible = false
+        end
+
+        -- Update button states
+        Actions.Block.Text = State.Blocked[entry.Remote] and "  🚫 Unblock Remote" or "  🚫 Block Remote"
+        Actions.Block.TextColor3 = State.Blocked[entry.Remote] and Colors.Yellow or Colors.Red
+        Actions.Ignore.Text = State.Ignored[entry.Remote] and "  🔇 Stop Ignoring" or "  🔇 Ignore Remote"
+        Actions.Ignore.TextColor3 = State.Ignored[entry.Remote] and Colors.Yellow or Colors.Text
+        Actions.Unstack.Text = State.Unstacked[entry.Remote] and "  📊 Re-stack" or "  📊 Unstack Remote"
+        Actions.Unstack.TextColor3 = State.Unstacked[entry.Remote] and Colors.Yellow or Colors.Text
+        Actions.Pin.Text = State.Pinned[entry.Remote] and "  📌 Unpin" or "  📌 Pin to Top"
+    end)
+
+    btn.Parent = RemoteList
+    return btn, countLabel, tsLabel
+end
+
+-- ════════════════════════════════════════════════
+-- SECTION 17: ARG HISTORY NAVIGATION
+-- ════════════════════════════════════════════════
+
+local function navigateHistory(direction)
+    if not State.SelectedRemote or not State.ArgHistory[State.SelectedRemote] then return end
+    local hist = State.ArgHistory[State.SelectedRemote]
+
+    State.HistoryIndex = math.clamp(State.HistoryIndex + direction, 1, #hist)
+    HistoryLabel.Text = ("Call %d/%d"):format(State.HistoryIndex, #hist)
+
+    local entry = State.Entries[State.SelectedEntry]
+    if entry then
+        local args = hist[State.HistoryIndex]
+        local method = entry.IsEvent and ":FireServer(" or ":InvokeServer("
+        CodeLabel.Text = Highlighter.apply(
+            "-- Generated by UmbraSpy V6.0\n-- Historical call #"
+            .. State.HistoryIndex .. "\n\n"
+            .. Util.getPath(entry.Remote) .. method .. Serializer.serializeArgs(args) .. ")"
+        )
+    end
+end
+
+HistPrevBtn.MouseButton1Click:Connect(function() navigateHistory(-1) end)
+HistNextBtn.MouseButton1Click:Connect(function() navigateHistory(1) end)
+
+-- ════════════════════════════════════════════════
+-- SECTION 18: ENTRY MATCHING & ENFORCEMENT
+-- ════════════════════════════════════════════════
+
+local function findExistingEntry(remote, args)
+    if State.Unstacked[remote] then
+        for i, entry in ipairs(State.Entries) do
+            if entry.Remote == remote then
+                local matches = true
+                if #entry.Args ~= #args then
+                    matches = false
+                else
+                    for j = 1, #args do
+                        if entry.Args[j] ~= args[j] then matches = false; break end
+                    end
+                end
+                if matches then return i end
+            end
+        end
+        return nil
+    else
+        for i, entry in ipairs(State.Entries) do
+            if entry.Remote == remote then return i end
+        end
+        return nil
+    end
+end
+
+local function enforceMaxLogs()
+    while #State.Entries > Settings.MaxLogs do
+        local widget = State.Widgets[1]
+        if widget then widget:Destroy() end
+        table.remove(State.Widgets, 1)
+        table.remove(State.Entries, 1)
+    end
+end
+
+-- ════════════════════════════════════════════════
+-- SECTION 19: CORE LOGGING ENGINE
+-- ════════════════════════════════════════════════
+
+local function addRemoteLog(isEvent, remote, isBind, ...)
+    if Settings.Paused then return end
+    if not remote then return end
+
+    -- Pattern filter
+    if Settings.PatternFilter ~= "" then
+        local name = typeof(remote) == "Instance" and remote.Name or tostring(remote)
+        if not name:find(Settings.PatternFilter) then return end
+    end
+
+    -- Whitelist filter
+    if State.WhitelistMode and not State.Whitelisted[remote] then return end
+
+    local savedIdentity = Compat.getIdentity()
+    Compat.setIdentity(7)
+
+    local args = Util.deepCopy({...})
+    local name = (typeof(remote) == "Instance" and remote.Name) or tostring(remote)
+    local callingScript = nil
+    pcall(function()
+        callingScript = (getcallingscript and getcallingscript()) or rawget(getfenv(0), "script")
+    end)
+    local callstack = Util.getCallstack()
+
+    State.TotalCalls = State.TotalCalls + 1
+    State.CallsThisSec = State.CallsThisSec + 1
+
+    -- Record arg history
+    if not State.ArgHistory[remote] then State.ArgHistory[remote] = {} end
+    table.insert(State.ArgHistory[remote], args)
+    if #State.ArgHistory[remote] > 50 then
+        table.remove(State.ArgHistory[remote], 1)
+    end
+
+    -- Check for existing entry
+    local existingIdx = findExistingEntry(remote, args)
+
+    if existingIdx then
+        -- Update existing entry
+        local entry = State.Entries[existingIdx]
+        entry.Args = args
+        entry.Count = entry.Count + 1
+        entry.Callstack = callstack
+
+        local widget = State.Widgets[existingIdx]
+        if widget then
+            local cnt = widget:FindFirstChild("Count")
+            if cnt then cnt.Text = tostring(entry.Count) end
+            local ts = widget:FindFirstChild("TS")
+            if ts then ts.Text = os.date("%H:%M:%S") end
+
+            -- Visual pulse
+            pcall(function()
+                local pulseColor = isEvent and Colors.TagEvent or Colors.TagFunc
+                UI.tween(widget, { BackgroundColor3 = pulseColor }, 0.05)
+                task.delay(0.15, function()
+                    UI.tween(widget, {
+                        BackgroundColor3 = State.SelectedWidget == widget and Colors.Bg3 or Colors.Bg2
+                    }, 0.2)
+                end)
+            end)
+        end
+
+        -- Update inspector if viewing this entry
+        if State.SelectedRemote == remote and State.SelectedEntry == existingIdx then
+            CodeLabel.Text = Highlighter.apply(CodeGen.full(entry))
+        end
+    else
+        -- Create new entry
+        State.EntryCounter = State.EntryCounter + 1
+        local entry = {
+            Remote        = remote,
+            Args          = args,
+            Name          = name,
+            IsEvent       = isEvent,
+            IsBind        = isBind or false,
+            IsHTTP        = false,
+            CallingScript = callingScript,
+            Count         = 1,
+            Callstack     = callstack,
+            Pinned        = State.Pinned[remote],
+            Timestamp     = os.clock(),
+        }
+
+        table.insert(State.Entries, entry)
+        local widget = createEntryWidget(State.EntryCounter, entry)
+        table.insert(State.Widgets, widget)
+
+        enforceMaxLogs()
+
+        if Settings.AutoScroll then
+            task.defer(function()
+                RemoteList.CanvasPosition = Vector2.new(0, RemoteList.AbsoluteCanvasSize.Y)
+            end)
+        end
+    end
+
+    applyFilters()
+    Compat.setIdentity(savedIdentity)
+end
+
+local function addHTTPLog(requestData)
+    if Settings.Paused then return end
+
+    State.EntryCounter = State.EntryCounter + 1
+    State.TotalCalls = State.TotalCalls + 1
+    State.CallsThisSec = State.CallsThisSec + 1
+
+    local entry = {
+        Remote        = newproxy(false),
+        Args          = requestData,
+        Name          = requestData.Url or "?",
+        IsEvent       = false,
+        IsHTTP        = true,
+        IsBind        = false,
+        CallingScript = nil,
+        Count         = 1,
+        URL           = requestData.Url,
+        Method        = requestData.Method or "GET",
+        Callstack     = {},
+        Timestamp     = os.clock(),
+    }
+
+    table.insert(State.Entries, entry)
+    local widget = createEntryWidget(State.EntryCounter, entry)
+    table.insert(State.Widgets, widget)
+
+    enforceMaxLogs()
+    if Settings.AutoScroll then
+        task.defer(function()
+            RemoteList.CanvasPosition = Vector2.new(0, RemoteList.AbsoluteCanvasSize.Y)
+        end)
+    end
+    applyFilters()
+end
+
+-- ════════════════════════════════════════════════
+-- SECTION 20: ACTION BUTTON HANDLERS
+-- ════════════════════════════════════════════════
+
+-- Helper to get selected entry safely
+local function getSelected()
+    if not State.SelectedEntry then return nil end
+    return State.Entries[State.SelectedEntry]
+end
+
+-- Helper for repeat-fire logic
+local function repeatFire(entry, count, delay, buttonRef, buttonText)
+    if not entry or entry.IsHTTP or not entry.Remote then return end
+    task.spawn(function()
+        if buttonRef then
+            buttonRef.Text = "  🔄 Firing..."
+            buttonRef.TextColor3 = Colors.Yellow
+        end
+        for i = 1, count do
+            pcall(function()
+                if entry.IsEvent then
+                    entry.Remote:FireServer(unpack(entry.Args))
+                else
+                    entry.Remote:InvokeServer(unpack(entry.Args))
+                end
+            end)
+            if i < count then task.wait(delay or 0.05) end
+        end
+        if buttonRef and buttonText then
+            buttonRef.Text = "  " .. buttonText
+            buttonRef.TextColor3 = Colors.Orange
+        end
+        showToast(("Fired %dx!"):format(count), Colors.Orange)
+    end)
+end
+
+-- ── Core Actions ──
+
+Actions.Copy.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if not entry then return end
+    setclipboard("-- Generated by UmbraSpy V6.0\n\n" .. (entry.IsHTTP and ("request(" .. Serializer.serialize(entry.Args) .. ")") or CodeGen.remoteCall(entry)))
+    showToast("Copied!", Colors.Green)
+end)
+
+Actions.Execute.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if not entry or entry.IsHTTP or not entry.Remote then return end
+    pcall(function()
+        if entry.IsEvent then
+            entry.Remote:FireServer(unpack(entry.Args))
+        else
+            entry.Remote:InvokeServer(unpack(entry.Args))
+        end
+    end)
+    showToast("Executed!", Colors.Green)
+end)
+
+Actions.CopyPath.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if entry and entry.CallingScript then
+        setclipboard(Util.getPath(entry.CallingScript))
+        showToast("Path copied!", Colors.Green)
+    end
+end)
+
+Actions.Decompile.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if not entry or not entry.CallingScript then return end
+    if not decompile then showToast("Not supported!", Colors.Red); return end
+    task.spawn(function()
+        Actions.Decompile.Text = "  🔓 Decompiling..."
+        Actions.Decompile.TextColor3 = Colors.Yellow
+        local ok, result = pcall(decompile, entry.CallingScript)
+        if ok then
+            setclipboard(result)
+            showToast("Decompiled!", Colors.Green)
+        else
+            showToast("Failed!", Colors.Red)
+        end
+        Actions.Decompile.Text = "  🔓 Decompile Script"
+        Actions.Decompile.TextColor3 = Colors.Text
+    end)
+end)
+
+-- ── Remote Management ──
+
+Actions.Unstack.MouseButton1Click:Connect(function()
+    if not State.SelectedRemote then return end
+    State.Unstacked[State.SelectedRemote] = not State.Unstacked[State.SelectedRemote] or nil
+    Actions.Unstack.Text = State.Unstacked[State.SelectedRemote] and "  📊 Re-stack" or "  📊 Unstack Remote"
+    Actions.Unstack.TextColor3 = State.Unstacked[State.SelectedRemote] and Colors.Yellow or Colors.Text
+    showToast(State.Unstacked[State.SelectedRemote] and "Unstacked" or "Re-stacked", Colors.Yellow)
+end)
+
+Actions.Ignore.MouseButton1Click:Connect(function()
+    if not State.SelectedRemote then return end
+    State.Ignored[State.SelectedRemote] = not State.Ignored[State.SelectedRemote] or nil
+    Actions.Ignore.Text = State.Ignored[State.SelectedRemote] and "  🔇 Stop Ignoring" or "  🔇 Ignore Remote"
+    Actions.Ignore.TextColor3 = State.Ignored[State.SelectedRemote] and Colors.Yellow or Colors.Text
+    showToast(State.Ignored[State.SelectedRemote] and "Ignored" or "Unignored", Colors.Green)
+end)
+
+Actions.Block.MouseButton1Click:Connect(function()
+    if not State.SelectedRemote then return end
+    State.Blocked[State.SelectedRemote] = not State.Blocked[State.SelectedRemote] or nil
+    Actions.Block.Text = State.Blocked[State.SelectedRemote] and "  🚫 Unblock Remote" or "  🚫 Block Remote"
+    Actions.Block.TextColor3 = State.Blocked[State.SelectedRemote] and Colors.Yellow or Colors.Red
+    showToast(State.Blocked[State.SelectedRemote] and "Blocked!" or "Unblocked", State.Blocked[State.SelectedRemote] and Colors.Red or Colors.Green)
+end)
+
+Actions.Pin.MouseButton1Click:Connect(function()
+    if not State.SelectedRemote or not State.SelectedEntry then return end
+    State.Pinned[State.SelectedRemote] = not State.Pinned[State.SelectedRemote] or nil
+    State.Entries[State.SelectedEntry].Pinned = State.Pinned[State.SelectedRemote]
+    local widget = State.Widgets[State.SelectedEntry]
+    if widget then
+        widget.LayoutOrder = State.Pinned[State.SelectedRemote] and (-1000 + State.SelectedEntry) or State.SelectedEntry
+    end
+    Actions.Pin.Text = State.Pinned[State.SelectedRemote] and "  📌 Unpin" or "  📌 Pin to Top"
+    showToast(State.Pinned[State.SelectedRemote] and "Pinned!" or "Unpinned", Colors.Yellow)
+end)
+
+-- ── Repeat / Fire Actions ──
+
+Actions.RepeatFire5.MouseButton1Click:Connect(function()
+    repeatFire(getSelected(), 5, 0.1, Actions.RepeatFire5, "🔄 Repeat Fire (5x)")
+end)
+
+Actions.RepeatFire10.MouseButton1Click:Connect(function()
+    repeatFire(getSelected(), 10, 0.05, Actions.RepeatFire10, "🔄 Repeat Fire (10x)")
+end)
+
+Actions.RepeatFire50.MouseButton1Click:Connect(function()
+    repeatFire(getSelected(), 50, 0.02, Actions.RepeatFire50, "🔄 Repeat Fire (50x)")
+end)
+
+Actions.CustomRepeat.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if not entry or entry.IsHTTP or not entry.Remote then return end
+    local count = 5
+    pcall(function()
+        if getclipboard then
+            local n = tonumber(getclipboard())
+            if n and n > 0 and n <= 1000 then count = math.floor(n) end
+        end
+    end)
+    repeatFire(entry, count, math.max(0.01, 1 / count), Actions.CustomRepeat, "🔢 Custom Repeat Fire")
+end)
+
+Actions.FireDelay.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if not entry or entry.IsHTTP or not entry.Remote then return end
+    Actions.FireDelay.Text = "  ⏱ Waiting 1s..."
+    Actions.FireDelay.TextColor3 = Colors.Yellow
+    task.delay(1, function()
+        pcall(function()
+            if entry.IsEvent then
+                entry.Remote:FireServer(unpack(entry.Args))
+            else
+                entry.Remote:InvokeServer(unpack(entry.Args))
+            end
+        end)
+        Actions.FireDelay.Text = "  ⏱ Fire with Delay (1s)"
+        Actions.FireDelay.TextColor3 = Colors.Orange
+        showToast("Fired after delay!", Colors.Orange)
+    end)
+end)
+
+Actions.AutoFire.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if not entry or entry.IsHTTP or not entry.Remote then return end
+    State.AutoFireOn = not State.AutoFireOn
+    if State.AutoFireOn then
+        Actions.AutoFire.Text = "  ⚡ Auto-Fire: ON"
+        Actions.AutoFire.TextColor3 = Colors.Green
+        showToast("Auto-fire started!", Colors.Green)
+        local target = entry
+        task.spawn(function()
+            while State.AutoFireOn and target.Remote do
+                pcall(function()
+                    if target.IsEvent then
+                        target.Remote:FireServer(unpack(target.Args))
+                    else
+                        target.Remote:InvokeServer(unpack(target.Args))
+                    end
+                end)
+                task.wait(0.5)
+            end
+        end)
+    else
+        Actions.AutoFire.Text = "  ⚡ Auto-Fire Toggle"
+        Actions.AutoFire.TextColor3 = Colors.Red
+        showToast("Auto-fire stopped", Colors.Yellow)
+    end
+end)
+
+-- ── Copy Variants ──
+
+Actions.CopyLoop.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if entry and not entry.IsHTTP then
+        setclipboard(CodeGen.whileLoop(entry))
+        showToast("Loop copied!", Colors.Green)
+    end
+end)
+
+Actions.CopyReturn.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if not entry or entry.IsEvent or entry.IsHTTP or not entry.Remote then return end
+    local ok, result = pcall(function() return entry.Remote:InvokeServer(unpack(entry.Args)) end)
+    if ok then
+        setclipboard(Serializer.serialize(result))
+        showToast("Return copied!", Colors.Green)
+    else
+        showToast("Failed!", Colors.Red)
+    end
+end)
+
+Actions.CopyJSON.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if not entry then return end
+    local ok, json = pcall(function()
+        return Services.HTTP:JSONEncode({
+            remote = entry.Name,
+            type = entry.IsEvent and "Event" or "Function",
+            args = tostring(Serializer.serializeArgs(entry.Args)),
+            count = entry.Count,
+        })
+    end)
+    if ok then setclipboard(json); showToast("JSON copied!", Colors.Blue) end
+end)
+
+Actions.CopyFunc.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if entry and not entry.IsHTTP then
+        setclipboard(CodeGen.asFunction(entry))
+        showToast("Function copied!", Colors.Green)
+    end
+end)
+
+Actions.CopyTable.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if entry then
+        setclipboard("-- Args table for: " .. entry.Name .. "\nlocal args = " .. Serializer.serialize(entry.Args) .. "\n")
+        showToast("Table copied!", Colors.Purple)
+    end
+end)
+
+Actions.CopyCallstack.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if entry and entry.Callstack and #entry.Callstack > 0 then
+        setclipboard(Util.formatCallstack(entry.Callstack))
+        showToast("Callstack copied!", Colors.Green)
+    else
+        showToast("No callstack", Colors.Yellow)
+    end
+end)
+
+Actions.CopyFull.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if entry and not entry.IsHTTP then
+        setclipboard(CodeGen.fullWithVars(entry))
+        showToast("Full script copied!", Colors.Green)
+    end
+end)
+
+Actions.CopyAll.MouseButton1Click:Connect(function()
+    local lines = { "-- All captured remote calls | UmbraSpy V6.0", "" }
+    for i, entry in ipairs(State.Entries) do
+        if not entry.IsHTTP then
+            lines[#lines + 1] = "-- [" .. i .. "] " .. entry.Name .. " (x" .. entry.Count .. ")"
+            lines[#lines + 1] = CodeGen.remoteCall(entry)
+            lines[#lines + 1] = ""
+        end
+    end
+    setclipboard(table.concat(lines, "\n"))
+    showToast("All codes copied!", Colors.Green)
+end)
+
+Actions.LogReturn.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if not entry or entry.IsEvent or entry.IsHTTP or not entry.Remote then
+        showToast("Only for RemoteFunctions", Colors.Yellow)
+        return
+    end
+    Actions.LogReturn.Text = "  📥 Invoking..."
+    Actions.LogReturn.TextColor3 = Colors.Yellow
+    task.spawn(function()
+        local ok, ret = pcall(function() return { entry.Remote:InvokeServer(unpack(entry.Args)) } end)
+        if ok then
+            local code = "-- Return value for: " .. entry.Name .. "\n"
+            code = code .. "-- Returns " .. #ret .. " value(s):\n"
+            for i, v in ipairs(ret) do
+                code = code .. ("-- [%d] (%s) = %s\n"):format(i, typeof(v), Serializer.serialize(v))
+            end
+            setclipboard(code)
+            showToast("Return value copied!", Colors.Green)
+        else
+            showToast("Invoke failed!", Colors.Red)
+        end
+        Actions.LogReturn.Text = "  📥 Log Return Value"
+        Actions.LogReturn.TextColor3 = Colors.Green
+    end)
+end)
+
+-- ── Diff & Analysis ──
+
+Actions.Diff.MouseButton1Click:Connect(function()
+    if not State.SelectedRemote or not State.ArgHistory[State.SelectedRemote] then return end
+    local hist = State.ArgHistory[State.SelectedRemote]
+    if #hist < 2 then showToast("Need 2+ calls to diff", Colors.Yellow); return end
+
+    local prev = hist[#hist - 1]
+    local curr = hist[#hist]
+    local code = "-- Argument Diff (last 2 calls)\n-- Previous call:\n"
+    for i, v in ipairs(prev) do
+        code = code .. ("--   [%d] = %s\n"):format(i, Serializer.serialize(v))
+    end
+    code = code .. "\n-- Current call:\n"
+    for i, v in ipairs(curr) do
+        local changed = i > #prev or Serializer.serialize(v) ~= Serializer.serialize(prev[i])
+        code = code .. (changed and "-- ▸ " or "--   ") .. ("[%d] = %s\n"):format(i, Serializer.serialize(v))
+    end
+    setclipboard(code)
+    showToast("Diff copied!", Colors.Purple)
+end)
+
+Actions.ConnCount.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if not entry or typeof(entry.Remote) ~= "Instance" then return end
+    local count = 0
+    pcall(function()
+        if getconnections and entry.IsEvent then
+            count = #getconnections(entry.Remote.OnClientEvent)
+        end
+    end)
+    showToast(("Connections: %d"):format(count), Colors.Accent)
+end)
+
+Actions.Disconnect.MouseButton1Click:Connect(function()
+    local entry = getSelected()
+    if not entry or typeof(entry.Remote) ~= "Instance" then return end
+    if not getconnections then showToast("Not supported!", Colors.Red); return end
+    local count = 0
+    pcall(function()
+        if entry.IsEvent then
+            for _, conn in ipairs(getconnections(entry.Remote.OnClientEvent)) do
+                conn:Disable()
+                count = count + 1
+            end
+        end
+    end)
+    showToast(("Disabled %d connections"):format(count), count > 0 and Colors.Green or Colors.Yellow)
+end)
+
+-- ── Toggles ──
+
+Actions.Theme.MouseButton1Click:Connect(function()
+    Settings.ThemeIndex = (Settings.ThemeIndex % #Themes) + 1
+    local theme = Themes[Settings.ThemeIndex]
+    if not theme then return end
+
+    Colors.Bg = theme.Bg
+    Colors.Bg2 = theme.Bg2
+    Colors.Bg3 = theme.Bg3
+    Colors.Accent = theme.Accent
+    Colors.AccDark = theme.AccDark
+
+    MainFrame.BackgroundColor3 = theme.Bg
+    Header.BackgroundColor3 = theme.Bg2
+    TabBar.BackgroundColor3 = theme.Bg2
+    LeftPanel.BackgroundColor3 = theme.Bg
+    RightPanel.BackgroundColor3 = theme.Bg
+    InspectorHeader.BackgroundColor3 = theme.Bg2
+    CodeScroll.BackgroundColor3 = theme.Bg3
+
+    for _, widget in ipairs(State.Widgets) do
+        widget.BackgroundColor3 = theme.Bg2
+    end
+
+    showToast("Theme: " .. theme.Name, theme.Accent)
+    Persistence.save()
+end)
+
+local function createToggleHandler(button, settingKey, label)
+    button.MouseButton1Click:Connect(function()
+        Settings[settingKey] = not Settings[settingKey]
+        button.TextColor3 = Settings[settingKey] and Colors.Green or Colors.TextDim
+        showToast(label .. (Settings[settingKey] and " ON" or " OFF"), Colors.Accent)
+        Persistence.save()
+    end)
+end
+
+createToggleHandler(Actions.SpyGlobals, "SpyGlobals", "Global spy")
+createToggleHandler(Actions.SpyConsole, "SpyConsole", "Console spy")
+createToggleHandler(Actions.Watcher, "WatchRemotes", "Remote watcher")
+createToggleHandler(Actions.AntiDetect, "AntiDetect", "Anti-detect")
+
+Actions.Whitelist.MouseButton1Click:Connect(function()
+    State.WhitelistMode = not State.WhitelistMode
+    Actions.Whitelist.Text = State.WhitelistMode and "  ✅ Whitelist: ON" or "  ✅ Toggle Whitelist Mode"
+    Actions.Whitelist.TextColor3 = State.WhitelistMode and Colors.Green or Colors.TextDim
+    if State.WhitelistMode and State.SelectedRemote then
+        State.Whitelisted[State.SelectedRemote] = true
+        showToast("Whitelist ON — only logging whitelisted", Colors.Green)
+    else
+        showToast("Whitelist OFF — logging all", Colors.Yellow)
+    end
+end)
+
+-- ── Webhook ──
+
+Actions.WebhookSet.MouseButton1Click:Connect(function()
+    if Settings.WebhookURL ~= "" then
+        Settings.WebhookURL = ""
+        Actions.WebhookSet.Text = "  🔗 Set Webhook URL"
+        Actions.WebhookSet.TextColor3 = Colors.Blue
+        showToast("Webhook cleared", Colors.Yellow)
+    else
+        pcall(function()
+            local clip = getclipboard and getclipboard()
+            if clip and clip:find("discord") and clip:find("webhook") then
+                Settings.WebhookURL = clip
+                Actions.WebhookSet.Text = "  🔗 Webhook Set ✓"
+                Actions.WebhookSet.TextColor3 = Colors.Green
+                showToast("Webhook set!", Colors.Green)
+            else
+                showToast("Copy webhook URL first!", Colors.Yellow)
+            end
+        end)
+    end
+end)
+
+Actions.WebhookSend.MouseButton1Click:Connect(function()
+    if Settings.WebhookURL == "" then showToast("Set webhook first!", Colors.Yellow); return end
+    local entry = getSelected()
+    if not entry then showToast("Select a remote!", Colors.Yellow); return end
+
+    task.spawn(function()
+        Actions.WebhookSend.Text = "  📡 Sending..."
+        Actions.WebhookSend.TextColor3 = Colors.Yellow
+
+        local code = entry.IsHTTP
+            and ("HTTP " .. (entry.Method or "GET") .. " | " .. (entry.URL or "?"))
+            or CodeGen.remoteCall(entry)
+
+        local payload = Services.HTTP:JSONEncode({
+            embeds = {{
+                title = "UmbraSpy Capture",
+                description = "```lua\n" .. code .. "\n```",
+                color = entry.IsEvent and 4886527 or 16744192,
+                fields = {
+                    { name = "Remote", value = entry.Name, inline = true },
+                    { name = "Type", value = entry.IsEvent and "RemoteEvent" or "RemoteFunction", inline = true },
+                    { name = "Fire Count", value = tostring(entry.Count), inline = true },
+                },
+                footer = { text = "UmbraSpy V6.0 | " .. os.date("%H:%M:%S") },
+            }}
+        })
+
+        local httpFn = Compat.httpRequest()
+        if httpFn then
+            local ok = pcall(httpFn, {
+                Url = Settings.WebhookURL,
+                Method = "POST",
+                Headers = { ["Content-Type"] = "application/json" },
+                Body = payload,
+            })
+            showToast(ok and "Sent to webhook!" or "Webhook failed!", ok and Colors.Green or Colors.Red)
+        end
+
+        Actions.WebhookSend.Text = "  📡 Send to Webhook"
+        Actions.WebhookSend.TextColor3 = Colors.Blue
+    end)
+end)
+
+-- ── Data Management ──
+
+Actions.SaveLists.MouseButton1Click:Connect(function()
+    Persistence.saveLists()
+    showToast("Lists saved!", Colors.Green)
+end)
+
+Actions.LoadLists.MouseButton1Click:Connect(function()
+    local ok, ig, bl, pn = Persistence.loadLists()
+    if ok then
+        showToast(("Loaded: %d ignored, %d blocked, %d pinned"):format(ig, bl, pn), Colors.Green)
+    else
+        showToast("No saved lists found", Colors.Yellow)
+    end
+end)
+
+Actions.Export.MouseButton1Click:Connect(function()
+    local lines = { "-- UmbraSpy V6.0 Export | " .. os.date("%Y-%m-%d %H:%M:%S"), "" }
+    for i, entry in ipairs(State.Entries) do
+        if entry.IsHTTP then
+            lines[#lines + 1] = ("[%d] HTTP %s | %s"):format(i, entry.Method or "GET", entry.URL or "?")
+        else
+            lines[#lines + 1] = ("[%d] %s x%d"):format(i, entry.Name, entry.Count)
+            lines[#lines + 1] = "    " .. CodeGen.remoteCall(entry)
+        end
+        lines[#lines + 1] = ""
+    end
+    pcall(function() writefile(Settings.LogFile, table.concat(lines, "\n")) end)
+    showToast("Exported!", Colors.Green)
+end)
+
+Actions.ClearAll.MouseButton1Click:Connect(function()
+    for _, widget in ipairs(State.Widgets) do
+        if widget then widget:Destroy() end
+    end
+    State.Entries = {}
+    State.Widgets = {}
+    State.Ignored = {}
+    State.Blocked = {}
+    State.Unstacked = {}
+    State.Pinned = {}
+    State.ArgHistory = {}
+    State.SelectedRemote = nil
+    State.SelectedEntry = nil
+    State.SelectedWidget = nil
+    State.EntryCounter = 0
+    State.TotalCalls = 0
+
+    CodeLabel.Text = '<font color="#5C6370">-- Code will appear here</font>'
+    InspectorHeader.Text = "Select a remote to inspect"
+    PathLabel.Text = ""
+    CallstackLabel.Text = ""
+    HistoryFrame.Visible = false
+
+    showToast("Cleared!", Colors.Green)
+end)
+
+Actions.ForceGC.MouseButton1Click:Connect(function()
+    local before = math.floor(collectgarbage("count") / 1024 * 10) / 10
+    collectgarbage("collect")
+    local after = math.floor(collectgarbage("count") / 1024 * 10) / 10
+    showToast(("GC: %.1f MB → %.1f MB (freed %.1f MB)"):format(before, after, before - after), Colors.Green)
+end)
+
+-- ════════════════════════════════════════════════
+-- SECTION 21: HEADER BUTTON HANDLERS
+-- ════════════════════════════════════════════════
+
+local isMinimized = false
+
+HeaderButtons.Close.MouseButton1Click:Connect(function()
+    Gui.Enabled = false
+end)
+
+HeaderButtons.Min.MouseButton1Click:Connect(function()
+    isMinimized = not isMinimized
+    UI.tween(MainFrame, {
+        Size = isMinimized and UDim2.new(0, 660, 0, 38) or UDim2.new(0, 660, 0, 440)
+    }, 0.25)
+end)
+
+HeaderButtons.Pause.MouseButton1Click:Connect(function()
+    Settings.Paused = not Settings.Paused
+    HeaderButtons.Pause.Text = Settings.Paused and "▶" or "▐▐"
+    HeaderButtons.Pause.BackgroundColor3 = Settings.Paused
+        and Color3.fromRGB(180, 55, 55)
+        or Color3.fromRGB(0, 140, 145)
+    showToast(Settings.Paused and "Paused" or "Resumed", Settings.Paused and Colors.Yellow or Colors.Green)
+end)
+
+HeaderButtons.Mini.MouseButton1Click:Connect(function()
+    MainFrame.Visible = false
+    MiniPill.Visible = true
+end)
+
+MiniPill.MouseButton1Click:Connect(function()
+    MainFrame.Visible = true
+    MiniPill.Visible = false
+end)
+
+HeaderButtons.Scroll.MouseButton1Click:Connect(function()
+    Settings.AutoScroll = not Settings.AutoScroll
+    HeaderButtons.Scroll.BackgroundColor3 = Settings.AutoScroll
+        and Color3.fromRGB(0, 140, 145)
+        or Color3.fromRGB(100, 50, 50)
+    showToast(Settings.AutoScroll and "Auto-scroll ON" or "Auto-scroll OFF", Colors.Accent)
+    Persistence.save()
+end)
+
+HeaderButtons.Compact.MouseButton1Click:Connect(function()
+    Settings.CompactMode = not Settings.CompactMode
+    HeaderButtons.Compact.BackgroundColor3 = Settings.CompactMode
+        and Colors.Yellow
+        or Color3.fromRGB(0, 140, 145)
+    local height = Settings.CompactMode and 22 or 30
+    for _, widget in ipairs(State.Widgets) do
+        widget.Size = UDim2.new(1, 0, 0, height)
+    end
+    showToast(Settings.CompactMode and "Compact mode" or "Normal mode", Colors.Accent)
+    Persistence.save()
+end)
+
+-- ════════════════════════════════════════════════
+-- SECTION 22: KEYBOARD SHORTCUTS
+-- ════════════════════════════════════════════════
+
+Services.Input.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+
+    -- Toggle visibility
+    if input.KeyCode == Settings.Keybind then
+        Gui.Enabled = not Gui.Enabled
+        return
+    end
+
+    if not Gui.Enabled then return end
+
+    local ctrl = Services.Input:IsKeyDown(Enum.KeyCode.LeftControl)
+        or Services.Input:IsKeyDown(Enum.KeyCode.RightControl)
+    local shift = Services.Input:IsKeyDown(Enum.KeyCode.LeftShift)
+        or Services.Input:IsKeyDown(Enum.KeyCode.RightShift)
+
+    -- Ctrl+Shift combos
+    if ctrl and shift then
+        if input.KeyCode == Enum.KeyCode.C and getSelected() then
+            setclipboard(CodeGen.remoteCall(getSelected()))
+            showToast("Quick copied!", Colors.Green)
+        elseif input.KeyCode == Enum.KeyCode.P then
+            HeaderButtons.Pause.MouseButton1Click:Fire()
+        elseif input.KeyCode == Enum.KeyCode.X then
+            Actions.ClearAll.MouseButton1Click:Fire()
+        elseif input.KeyCode == Enum.KeyCode.D then
+            Actions.Diff.MouseButton1Click:Fire()
+        elseif input.KeyCode == Enum.KeyCode.E then
+            Actions.Execute.MouseButton1Click:Fire()
+        end
+        return
+    end
+
+    -- Arrow key navigation
+    if input.KeyCode == Enum.KeyCode.Up or input.KeyCode == Enum.KeyCode.Down then
+        if #State.Entries == 0 then return end
+        local direction = input.KeyCode == Enum.KeyCode.Down and 1 or -1
+        local newIdx = State.SelectedEntry
+            and math.clamp(State.SelectedEntry + direction, 1, #State.Entries)
+            or 1
+        local widget = State.Widgets[newIdx]
+        if widget and widget:IsA("TextButton") then
+            widget.MouseButton1Click:Fire()
+        end
+    end
+
+    -- Enter = copy selected
+    if input.KeyCode == Enum.KeyCode.Return and State.SelectedEntry then
+        Actions.Copy.MouseButton1Click:Fire()
+    end
+end)
+
+-- ════════════════════════════════════════════════
+-- SECTION 23: HOOKS — RemoteEvent & RemoteFunction
+-- ════════════════════════════════════════════════
+
+local Hooks = {}
+
+-- FireServer hook
+pcall(function()
+    Hooks.OldFire = hookfunction(
+        Instance.new("RemoteEvent").FireServer,
+        function(self, ...)
+            if not checkcaller() then
+                if State.Blocked[self] then return end
+                if not State.Ignored[self] then
+                    addRemoteLog(true, self, false, ...)
+                end
+            end
+            return Hooks.OldFire(self, ...)
+        end
+    )
+end)
+
+-- InvokeServer hook
+pcall(function()
+    Hooks.OldInvoke = hookfunction(
+        Instance.new("RemoteFunction").InvokeServer,
+        function(self, ...)
+            if not checkcaller() then
+                if State.Blocked[self] then return end
+                if not State.Ignored[self] then
+                    addRemoteLog(false, self, false, ...)
+                end
+            end
+            return Hooks.OldInvoke(self, ...)
+        end
+    )
+end)
+
+-- __namecall hook
+pcall(function()
+    local isA = game.IsA
+    Hooks.OldNamecall = hookmetamethod(game, "__namecall", function(...)
+        local args = { ... }
+        local self = args[1]
+        local method = (getnamecallmethod or get_namecall_method)()
+
+        if not checkcaller() then
+            if method == "FireServer" and isA(self, "RemoteEvent") then
+                if State.Blocked[self] then return end
+                if not State.Ignored[self] then addRemoteLog(true, ...) end
+
+            elseif method == "InvokeServer" and isA(self, "RemoteFunction") then
+                if State.Blocked[self] then return end
+                if not State.Ignored[self] then addRemoteLog(false, ...) end
+
+            elseif Settings.SpyBindables then
+                if method == "Fire" and isA(self, "BindableEvent") then
+                    if not State.Ignored[self] then
+                        addRemoteLog(true, self, true, select(2, ...))
+                    end
+                elseif method == "Invoke" and isA(self, "BindableFunction") then
+                    if not State.Ignored[self] then
+                        addRemoteLog(false, self, true, select(2, ...))
+                    end
+                end
+            end
+        end
+
+        return Hooks.OldNamecall(...)
+    end)
+end)
+
+-- ════════════════════════════════════════════════
+-- SECTION 24: HTTP HOOK
+-- ════════════════════════════════════════════════
+
+pcall(function()
+    local httpFn = Compat.httpRequest()
+    if not httpFn then return end
+
+    local wrapped = newcclosure(function(req)
+        if type(req) == "table" and req.Url then
+            addHTTPLog(req)
+        end
+        return httpFn(req)
+    end)
+
+    if syn and syn.request then syn.request = wrapped end
+    if request then getgenv().request = wrapped end
+    if http_request then getgenv().http_request = wrapped end
+end)
+
+-- ════════════════════════════════════════════════
+-- SECTION 25: CONSOLE & GLOBAL SPY
+-- ════════════════════════════════════════════════
+
+do
+    local MAX_CONSOLE = 200
+    local MAX_GLOBALS = 100
+
+    local oldPrint = print
+    local oldWarn = warn
+
+    getgenv().print = newcclosure(function(...)
+        if Settings.SpyConsole then
+            local parts = {}
+            for _, v in ipairs({...}) do parts[#parts + 1] = tostring(v) end
+            table.insert(State.ConsoleLog, {
+                type = "print",
+                msg = table.concat(parts, " "),
+                time = os.date("%H:%M:%S"),
+            })
+            if #State.ConsoleLog > MAX_CONSOLE then
+                table.remove(State.ConsoleLog, 1)
+            end
+        end
+        return oldPrint(...)
+    end)
+
+    getgenv().warn = newcclosure(function(...)
+        if Settings.SpyConsole then
+            local parts = {}
+            for _, v in ipairs({...}) do parts[#parts + 1] = tostring(v) end
+            table.insert(State.ConsoleLog, {
+                type = "warn",
+                msg = table.concat(parts, " "),
+                time = os.date("%H:%M:%S"),
+            })
+            if #State.ConsoleLog > MAX_CONSOLE then
+                table.remove(State.ConsoleLog, 1)
+            end
+        end
+        return oldWarn(...)
+    end)
+
+    pcall(function()
+        if not Settings.SpyGlobals then return end
+
+        local oldRequire = require
+        getgenv().require = newcclosure(function(module)
+            if Settings.SpyGlobals then
+                local name = typeof(module) == "Instance" and Util.getPath(module) or tostring(module)
+                table.insert(State.GlobalLog, {
+                    func = "require",
+                    arg = name,
+                    time = os.date("%H:%M:%S"),
+                })
+                if #State.GlobalLog > MAX_GLOBALS then
+                    table.remove(State.GlobalLog, 1)
+                end
+            end
+            return oldRequire(module)
+        end)
+
+        if loadstring then
+            local oldLoadstring = loadstring
+            getgenv().loadstring = newcclosure(function(code, ...)
+                if Settings.SpyGlobals then
+                    local preview = tostring(code):sub(1, 80)
+                    if #tostring(code) > 80 then preview = preview .. "..." end
+                    table.insert(State.GlobalLog, {
+                        func = "loadstring",
+                        arg = preview,
+                        time = os.date("%H:%M:%S"),
+                    })
+                    if #State.GlobalLog > MAX_GLOBALS then
+                        table.remove(State.GlobalLog, 1)
+                    end
+                end
+                return oldLoadstring(code, ...)
+            end)
+        end
+    end)
+end
+
+-- ════════════════════════════════════════════════
+-- SECTION 26: REMOTE WATCHER
+-- ════════════════════════════════════════════════
+
+do
+    local isA = game.IsA
+
+    -- Initial scan
+    for _, descendant in ipairs(game:GetDescendants()) do
+        if isA(descendant, "RemoteEvent") or isA(descendant, "RemoteFunction") then
+            State.WatchedRemotes[descendant] = true
+        end
+    end
+
+    game.DescendantAdded:Connect(function(child)
+        if not Settings.WatchRemotes then return end
+        if isA(child, "RemoteEvent") or isA(child, "RemoteFunction") then
+            if not State.WatchedRemotes[child] then
+                State.WatchedRemotes[child] = true
+                showToast("🆕 New: " .. child.Name, Colors.Accent)
+            end
+        end
+    end)
+
+    game.DescendantRemoving:Connect(function(child)
+        if not Settings.WatchRemotes then return end
+        if State.WatchedRemotes[child] then
+            State.WatchedRemotes[child] = nil
+            showToast("❌ Removed: " .. child.Name, Colors.Red)
+        end
+    end)
+end
+
+-- ════════════════════════════════════════════════
+-- SECTION 27: PERFORMANCE MONITOR & STATUS BAR
+-- ════════════════════════════════════════════════
+
+Services.RunService.Heartbeat:Connect(function(deltaTime)
+    table.insert(State.FPSBuffer, 1 / deltaTime)
+    if #State.FPSBuffer > 60 then
+        table.remove(State.FPSBuffer, 1)
+    end
+end)
+
+task.spawn(function()
+    while task.wait(1) do
+        State.CallsPerSec = State.CallsThisSec
+        State.CallsThisSec = 0
+
+        -- FPS calculation
+        local fps = 0
+        for _, v in ipairs(State.FPSBuffer) do fps = fps + v end
+        fps = #State.FPSBuffer > 0 and math.floor(fps / #State.FPSBuffer) or 0
+
+        -- Memory
+        local memMB = math.floor(collectgarbage("count") / 1024 * 10) / 10
+
+        -- Stats label
+        StatsLabel.Text = ("%d calls | %d/s | %d unique | %d FPS | %.1f MB"):format(
+            State.TotalCalls, State.CallsPerSec, #State.Entries, fps, memMB
+        )
+
+        -- Uptime formatting
+        local uptime = math.floor(os.clock() - State.StartTime)
+        local hours = math.floor(uptime / 3600)
+        local mins = math.floor(uptime % 3600 / 60)
+        local secs = uptime % 60
+        local uptimeStr = hours > 0 and ("%dh %dm %ds"):format(hours, mins, secs)
+            or mins > 0 and ("%dm %ds"):format(mins, secs)
+            or ("%ds"):format(secs)
+
+        local pauseIndicator = Settings.Paused and " | ⏸ PAUSED" or ""
+
+        StatusLabel.Text = ("⬡ Hooks: %s | Uptime: %s | Mem: %.1f MB | Logs: %d/%d%s"):format(
+            State.HooksActive and "✓ Active" or "✗ Error",
+            uptimeStr, memMB, #State.Entries, Settings.MaxLogs, pauseIndicator
+        )
+        HookStatusDot.BackgroundColor3 = State.HooksActive and Colors.Green or Colors.Red
+
+        -- Auto GC if memory exceeds 100MB
+        if memMB > 100 then
+            pcall(collectgarbage, "collect")
+        end
+    end
+end)
+
+-- ════════════════════════════════════════════════
+-- SECTION 28: ANTI-DETECTION
+-- ════════════════════════════════════════════════
+
+pcall(function()
+    if not Settings.AntiDetect then return end
+    if not hookfunction or not newcclosure then return end
+
+    local cg = Services.CoreGui
+
+    -- Hide from FindFirstChild
+    local oldFFC = cg.FindFirstChild
+    hookfunction(oldFFC, newcclosure(function(self, name, ...)
+        if not checkcaller() then
+            if name == GUI_ID or name == "UmbraSpyGUI" then return nil end
+        end
+        return oldFFC(self, name, ...)
+    end))
+
+    -- Hide from GetChildren
+    local oldGetChildren = cg.GetChildren
+    hookfunction(oldGetChildren, newcclosure(function(self, ...)
+        local result = oldGetChildren(self, ...)
+        if not checkcaller() then
+            for i = #result, 1, -1 do
+                local child = result[i]
+                if child and (child.Name == GUI_ID or child.Name == "UmbraSpyGUI") then
+                    table.remove(result, i)
+                end
+            end
+        end
+        return result
+    end))
+
+    -- Hide from GetDescendants
+    local oldGetDescendants = cg.GetDescendants
+    hookfunction(oldGetDescendants, newcclosure(function(self, ...)
+        local result = oldGetDescendants(self, ...)
+        if not checkcaller() then
+            for i = #result, 1, -1 do
+                local item = result[i]
+                if item then
+                    local ok, isDesc = pcall(function()
+                        return item:IsDescendantOf(Gui)
+                    end)
+                    if ok and isDesc then table.remove(result, i) end
+                end
+            end
+        end
+        return result
+    end))
+
+    -- Hide from gethui
+    if gethui then
+        local oldGetHui = gethui
+        getgenv().gethui = newcclosure(function()
+            local result = oldGetHui()
+            for i = #result, 1, -1 do
+                if result[i] and (result[i].Name == GUI_ID or result[i].Name == "UmbraSpyGUI") then
+                    table.remove(result, i)
+                end
+            end
+            return result
+        end)
+    end
+
+    -- Filter ChildAdded watchers
+    pcall(function()
+        if not getconnections then return end
+        for _, conn in ipairs(getconnections(cg.ChildAdded)) do
+            local originalFn = conn.Function
+            if originalFn then
+                conn.Function = function(child, ...)
+                    if child == Gui then return end
+                    return originalFn(child, ...)
+                end
+            end
+        end
+    end)
+end)
+
+-- ════════════════════════════════════════════════
+-- SECTION 29: INITIALIZATION COMPLETE
+-- ════════════════════════════════════════════════
+
+showToast("UmbraSpy V6.0 loaded!", Colors.Accent)
